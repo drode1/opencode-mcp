@@ -531,10 +531,9 @@ module.exports = plugin.defineWindow((ctx) => {
 	});
 
 	function rowNode(view, session, row) {
-		const name =
-			row.title && row.title !== row.name
-				? `${row.name} · ${row.title}`
-				: row.name;
+		const repeat =
+			row.title && row.title.toLowerCase() === row.name.toLowerCase();
+		const name = row.title && !repeat ? row.name + " · " + row.title : row.name;
 		const details = [ui.text(name, { size: 14.52, weight: "semibold" })];
 		if (row.reason && row.reason !== "reasonNoIntegration")
 			details.push(ui.text(tr(row.reason), { size: 12 }));

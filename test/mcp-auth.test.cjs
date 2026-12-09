@@ -646,6 +646,19 @@ test("many MCPs live in a scrollable list", async () => {
 	for (const row of rows) assert.ok(texts.includes(row.name));
 });
 
+test("does not repeat a title that only changes case", async () => {
+	const plugin = create({
+		handler: lists(
+			[{ name: "context7", title: "Context7", status: { status: "connected" } }],
+			[],
+		),
+	});
+	await plugin.ready();
+	const texts = plugin.texts();
+	assert.ok(texts.includes("context7"));
+	assert.equal(texts.some((text) => text.includes("·")), false);
+});
+
 test("the catalogs and the manifests agree", () => {
 	const ru = JSON.parse(readFileSync(join(pluginDir, "locales", "ru.json"), "utf8"));
 	const en = JSON.parse(readFileSync(join(pluginDir, "locales", "en.json"), "utf8"));
