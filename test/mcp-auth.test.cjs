@@ -145,8 +145,8 @@ function create(options = {}) {
 		Handler: (fn) => fn,
 		Memo: (key, version, build) => build(),
 	};
-	const render = () =>
-		walk(dialogSpec.render(view, { data: { sessionId: session.id } }));
+	const raw = () => dialogSpec.render(view, { data: { sessionId: session.id } });
+	const render = () => walk(raw());
 	return {
 		calls,
 		prompts,
@@ -160,6 +160,7 @@ function create(options = {}) {
 		pillSpec: () => pillSpec,
 		dialogSpec: () => dialogSpec,
 		render,
+		raw,
 		texts: () =>
 			render()
 				.filter((node) => node.kind === "text")
@@ -463,11 +464,8 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await shared.ready();
-	const disabled = shared.button("Недоступно");
-	assert.ok(disabled);
-	assert.equal(disabled.disabled, true);
-	assert.equal(disabled.onPress, undefined);
-	assert.equal(disabled.help, "Интеграция общая для нескольких MCP.");
+	assert.equal(shared.button("Недоступно"), undefined);
+	assert.ok(shared.texts().includes("Интеграция общая для нескольких MCP."));
 	assert.equal(shared.button("Auth"), undefined);
 	assert.equal(shared.button("Unauth"), undefined);
 	assert.equal(
@@ -498,10 +496,8 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await manyAccounts.ready();
-	assert.equal(
-		manyAccounts.button("Недоступно").help,
-		"У интеграции несколько аккаунтов.",
-	);
+	assert.equal(manyAccounts.button("Недоступно"), undefined);
+	assert.ok(manyAccounts.texts().includes("У интеграции несколько аккаунтов."));
 
 	const noOAuth = create({
 		handler: lists(
@@ -519,16 +515,15 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await noOAuth.ready();
-	assert.equal(noOAuth.button("Недоступно").help, "У интеграции нет OAuth-метода.");
+	assert.equal(noOAuth.button("Недоступно"), undefined);
+	assert.ok(noOAuth.texts().includes("У интеграции нет OAuth-метода."));
 
 	const unlinked = create({
 		handler: lists([{ name: "context7", status: { status: "connected" } }], []),
 	});
 	await unlinked.ready();
-	assert.equal(
-		unlinked.button("Недоступно").help,
-		"У MCP нет связи с интеграцией.",
-	);
+	assert.equal(unlinked.button("Недоступно"), undefined);
+	assert.ok(unlinked.texts().includes("У MCP нет связи с интеграцией."));
 });
 
 test("closing the dialog cancels its attempt and deletes only that attempt", async () => {
@@ -629,6 +624,25 @@ test("the five minute limit stops polling and discards the attempt", async () =>
 		),
 	);
 	assert.equal(plugin.timers.size, 0);
+});
+
+test("many MCPs live in a scrollable list", async () => {
+	const rows = Array.from({ length: 30 }, (_, index) => ({
+		name: "mcp-" + index,
+		status: { status: "connected" },
+	}));
+	const plugin = create({ handler: lists(rows, []) });
+	await plugin.ready();
+	const nodes = walk(plugin.raw());
+	const scroller = nodes.find(
+		(node) => node.kind === "col" && node.props?.scrollY === true,
+	);
+	assert.ok(scroller, "scroll container exists");
+	assert.equal(scroller.props.maxH, 360);
+	assert.equal(scroller.props.shrink, true);
+	assert.equal(scroller.props.minH, 0);
+	const texts = plugin.texts();
+	for (const row of rows) assert.ok(texts.includes(row.name));
 });
 
 test("the catalogs and the manifests agree", () => {

@@ -549,15 +549,11 @@ module.exports = plugin.defineWindow((ctx) => {
 						action === "auth" ? startAuth(session, row) : signOut(session, row),
 					),
 				})
-			: ui.button({
-					text: tr("unavailable"),
-					disabled: true,
-					help: row.reason ? tr(row.reason) : undefined,
-				});
+			: null;
 		return ui.row({ w: "full", gap: 8, align: "center", shrink: false }, [
 			ui.col({ gap: 2, shrink: true, minW: 0 }, details),
 			ui.spacer(),
-			control,
+			...(control ? [control] : []),
 		]);
 	}
 
