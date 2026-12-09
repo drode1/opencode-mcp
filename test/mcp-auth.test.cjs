@@ -68,7 +68,7 @@ function create(options = {}) {
 			},
 		},
 		Sessions: {
-			Get: (id) => (id === session.id ? session : null),
+			Get: (id) => (id === (options.session ?? session).id ? options.session ?? session : null),
 			Changed: { Connect: () => {} },
 			RoutedChanged: { Connect: () => {} },
 		},
@@ -78,6 +78,9 @@ function create(options = {}) {
 				calls.push({ method, path, body, options });
 				return handler(method, path, body);
 			},
+		},
+		Composer: {
+			Directory: () => options.composerDirectory ?? "/work",
 		},
 		System: {
 			Now: now,
@@ -212,7 +215,7 @@ test("pill counts every MCP of the location and shows a question mark before the
 	const empty = create({ handler: lists([], []) });
 	await empty.ready();
 	assert.equal(empty.pill("S1").label, "0 mcp's");
-	assert.ok(empty.texts().includes("В этом каталоге нет MCP."));
+	assert.ok(empty.texts().includes("В этом каталоге нет MCP: /work"));
 	assert.ok(empty.button("Обновить"));
 
 	const three = create({
@@ -234,6 +237,19 @@ test("pill counts every MCP of the location and shows a question mark before the
 	await broken.ready();
 	assert.equal(broken.pill("S1").label, "? mcp's");
 	assert.ok(broken.texts().includes("Не удалось прочитать список MCP. Нажмите «Обновить»."));
+});
+
+test("falls back to the composer directory when the session has none", async () => {
+	const plugin = create({
+		session: { id: "S1", serverId: "local" },
+		composerDirectory: "/from-composer",
+		handler: lists([], []),
+	});
+	await plugin.ready();
+	await plugin.texts();
+	const list = plugin.calls.find((call) => call.path === "/api/mcp");
+	assert.equal(list.options.directory, "/from-composer");
+	assert.ok(plugin.texts().includes("В этом каталоге нет MCP: /from-composer"));
 });
 
 test("an English catalog shows the same counter format", async () => {

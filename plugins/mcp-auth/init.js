@@ -16,6 +16,7 @@ module.exports = plugin.defineWindow((ctx) => {
 	const sessions = ctx.GetService("Sessions");
 	const server = ctx.GetService("Server");
 	const system = ctx.GetService("System");
+	const composer = ctx.GetService("Composer");
 	const states = new Map();
 	const attempts = new Map();
 
@@ -31,10 +32,13 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	const scopeKey = (session) => JSON.stringify([session.serverId, session.directory]);
-	const scopeOf = (session) => ({
-		server: session.serverId,
-		directory: session.directory,
-	});
+	const scopeOf = (session) => {
+		const directory = session.directory || composer.Directory();
+		return {
+			...(session.serverId ? { server: session.serverId } : {}),
+			...(directory ? { directory } : {}),
+		};
+	};
 	const integrationPath = (integrationID) =>
 		`/api/integration/${server.EncodeUri(integrationID)}`;
 	const attemptPath = (attempt) =>
@@ -625,7 +629,14 @@ module.exports = plugin.defineWindow((ctx) => {
 			else if (!state.rows && state.error)
 				body.push(ui.text(tr("error"), { size: 14.52 }));
 			else if (state.rows && state.rows.length === 0)
-				body.push(ui.text(tr("empty"), { size: 14.52 }));
+				body.push(
+					ui.text(
+						tr("empty", {
+							dir: session.directory || composer.Directory() || "?",
+						}),
+						{ size: 14.52 },
+					),
+				);
 			if (state.rows)
 				for (const row of state.rows) body.push(rowNode(view, session, row));
 			if (attempt) body.push(attemptNode(view, session, attempt));
