@@ -1,0 +1,52 @@
+# MCP Auth для Rune Desktop
+
+**Архитектура: один Rune UI-плагин.** Список предоставляет MCP API, вход выполняет Integration API, выход удаляет credential через Credential API. Именно так работает CLI. Собственный RPC, запуск CLI и разбор терминального вывода не нужны.
+
+## Основания и границы проверки
+
+- Проверен `/Applications/OpenCode (Rune).app/Contents/Resources/opencode-cli`, версия `0.0.0-dev-1421`. В текущей Location живые `GET /api/mcp` и `GET /api/integration` вернули 200, структура `{location,data:[...]}`. В MCP был один `context7`: `connected`, без `integrationID`. `mcp list` показал то же. Следовательно, `connected` не доказывает OAuth. `gitlab-mcp` в этой Location не наблюдался. Мутации на реальном аккаунте не проверялись.
+- Help: `mcp list`, `mcp auth [<name>]`, `mcp logout <name>`. Нет `--json` или флага для redirect URL. Общие флаги включают `--server`, `--standalone`, `--log-level`, `--print-logs`. По [исходникам команд](https://github.com/anomalyco/opencode/tree/v2.3.2/packages/cli/src/commands/handlers/mcp) и [обработчику OAuth](https://github.com/anomalyco/opencode/blob/v2.3.2/packages/cli/src/commands/handlers/auth/login.ts) CLI печатает URL, опрашивает статус, открывает браузер при интерактивных stdin и stdout и допускает вставку redirect при `paste` и TTY. Pipe не равноценен терминалу.
+- [Эталон time-extension](/Users/remezov/Documents/projects/personal-dev/omp/plugins/time-extension/plugins/time-extension/init.js): `defineWindow`, `AddComposerPill`, `AddDialog`, `Server.RequestAsync`, `Sessions`, `Dialog`, `System`, `Store`, `I18n`. Его `node_modules/@opencode/{plugin,client}` версии 2.4.4 содержат серверный SDK и HTTP-клиент. Одноимённый оконный модуль предоставляет Rune. [Контракт Rune](https://github.com/anomalyco/opencode-rune/blob/dev/crates/opencode-plugin-spec/docs/api.md) содержит `Process.Spawn/RunAsync`, `System.OpenExternal/CopyText`, `Dialog.PromptAsync({secret:true,...})` и HTTP DELETE. Процесс технически возможен, но добавляет зависимость от TTY и выбора правильного сервера.
+- Методы, пути и тела ниже сверены с `@opencode/client/dist/chunks/contract-d9s8wkgw.js` эталона. В группе `mcp` нет auth/logout; экспериментальные connect/disconnect меняют соединение, не OAuth. [Документация V2](https://opencode.ai/docs/), [индекс](https://opencode.ai/docs/llms.txt), [плагины](https://opencode.ai/docs/build/plugins/) и [RPC](https://opencode.ai/docs/build/plugins/rpc/): серверный пакет может экспортировать `./server` и выполнять `ctx.rpc.register(definition,handlers)` в `Plugin.define({id,setup})`. Маршрут `POST /api/rpc/:rpcID/:method` есть в бинаре. Здесь RPC id и методы не регистрируются: посредник дублировал бы публичный API.
+
+## Плашка и список
+
+`AddComposerPill({id:"servers",show,run})` отображает буквально `0 mcp's`, `1 mcp's`, `2 mcp's` и т.д. `N = data.length` всех MCP текущей Location, включая отключённые. До первого ответа и при ошибке `? mcp's`, ошибка чтения не равна нулю. Клик: `Dialog.Open("servers",{sessionId})`. Строка содержит имя, статус транспорта и действие. Предусмотреть пустое состояние и кнопку «Обновить».
+
+`session = Sessions.Get(sessionId)`, `scope = {server:session.serverId,directory:session.directory}`. Использовать `Server.RequestAsync(method,path,body,scope)`, каждый сегмент ID через `Server.EncodeUri`. Проверять `response.ok`, читать `response.json.data`. Кэш в памяти по `(server,directory)`. Перечитывать при открытии, смене Location, ручном обновлении и завершении действия. Затем `pill.Refresh()` и `dialog.Refresh()`. Запоздалый ответ не меняет другой scope.
+
+Сопоставить `GET /api/mcp` и `GET /api/integration` строго по `mcp.integrationID === integration.id`, не по имени. Перед изменением перечитать MCP и `GET /api/integration/{id}`. Матрица действий:
+
+| Условие | Кнопка |
+| --- | --- |
+| Нет integrationID, OAuth-метода или однозначного соответствия; интеграция общая для нескольких MCP; несколько методов или аккаунтов; env/key/external; обязательная форма; отключённый MCP или неизвестная схема | Действие недоступно, показать причину. Это правило приоритетно. |
+| Один OAuth-метод, нет connections, статус `needs_auth` или `connected` | `Auth`. Для анонимного соединения это добровольный вход. |
+| Один `connection.type==="credential" && connection.method==="oauth"` | `Unauth`, даже при временном сбое транспорта. |
+| Та же запись, но MCP или connection сообщает `needs_auth` | `Auth` для замены прежнего входа. Если connection требует отдельного действия по своему URL, показать неподдерживаемый сценарий. |
+| Транспорт `failed` без credential или ошибка чтения | «Обновить», не считать сетевую ошибку запросом входа. |
+
+## Протокол входа и выхода
+
+Пусть `O = /api/integration/{integrationID}/connect/oauth`. Зафиксировать scope и интеграцию, заблокировать повторное нажатие на строку.
+
+1. `POST O {methodID}` (при замене передать прежний `label`). Ответ 200: `data.{attemptID,url,mode,paste,...}`. Показать домен назначения и «Открыть браузер». По нажатию передать исходный HTTPS URL в `System.OpenExternal(url)`. Если браузер не открылся, доступны повторное открытие и явное копирование через `System.CopyText(url)`. Не копировать автоматически. Отклонить неожиданные схемы и режимы.
+2. В режиме `auto` опрашивать `GET O/{attemptID}` раз в 500 мс, без перекрытия запросов. Пока `pending` и `paste===true`, предложить «Вставить redirect URL»: `Dialog.PromptAsync({title,secret:true})`, затем `POST O/{attemptID}/complete {code:<полный redirect URL>}`. В режиме `code` передать туда введённый код. Не переходить по redirect URL. После 204 очистить ввод и сверить статус. Если callback опередил вставку, проверить статус до сообщения об ошибке.
+3. `complete`: перечитать списки. При повторном входе удалить прежний OAuth credential только после появления нового ID для той же интеграции и проверки неизменности старого ID. При неожиданном наборе аккаунтов остановить очистку. `failed` и `expired`: прекратить опрос, сохранить предыдущий вход. Отмена, закрытие диалога или лимит 5 минут: остановить таймер, выполнить best-effort `DELETE O/{attemptID}` (204) только для своей попытки. При потере сети не запускать новый POST автоматически.
+4. `Unauth`: подтвердить имя MCP и сообщить, что выход действует для других чатов этого сервера OpenCode. Перепроверить соответствие MCP, интеграции и единственного OAuth credential. `DELETE /api/credential/{credentialID}` → 204 без тела. Удаление **не ограничено каталогом**. Перечитать оба списка и проверить исчезновение ID, обновить строку без перезапуска. При гонке или потерянном ответе перечитать, не повторять DELETE вслепую. Локальный выход не гарантирует отзыв токена у провайдера.
+
+Не читать хранилища токенов. URL попытки, redirect, код и сырые ошибки не писать в чат, `Store`, файлы, telemetry или console. Держать значения в памяти только до завершения операции. Ошибку свести к локализованной категории и HTTP-статусу. При отсутствии маршрута не переключать другие MCP и не запускать CLI.
+
+## Файлы, установка и откат
+
+- `plugins/mcp-auth/plugin.toml`: `id = "mcp-auth"`, `name = "MCP Auth"`, `version = "0.1.0"`, `contract = "1.15"`, `description`. Нет `[[stores]]`. `plugins/mcp-auth/package.json`: `{"type":"commonjs"}`. `init.js`: `module.exports = require("@opencode/plugin").defineWindow(...)`, UI через `require("@opencode/ui")`. `locales/ru.json` и `locales/en.json` с одинаковыми ключами. Кнопки `Auth`, `Unauth` и формат счётчика сохранять в обеих локалях.
+- Корневой `package.json`: `{"name":"@eremezov/mcp-auth","version":"0.1.0","private":true,"type":"module","scripts":{"test":"vitest run"}}` плюс devDependency Vitest как в эталоне. Без `./server`, `./gui-experimental` и runtime-зависимостей. `.deploy` эталона управляет версиями и тегами, не установкой Rune. Проверять равенство версий пакета и манифеста тестом.
+- Разовый запуск: `"/Applications/OpenCode (Rune).app/Contents/MacOS/opencode-desktop" --plugin-dir "/Users/remezov/Documents/projects/personal-dev/omp/plugins/mcp-auth/plugins/mcp-auth"`. Постоянная установка: скопировать содержимое `plugins/mcp-auth/` в `~/Library/Application Support/rune-opencode/plugins/mcp-auth/`, подтвердить включение в Rune. Pin в `opencode.json` не нужен. Откат: отключить плагин и убрать только его установленный каталог. Это не отменяет logout.
+
+## Приёмка и решения оператора
+
+- `test/rune-plugin.test.ts`: загрузить CommonJS с поддельными сервисами по образцу эталона. Проверить ru/en, 0/1/N, ошибку вместо ложного нуля, матрицу действий, scope, гонку ответов, закрытие окна и обновление после действия.
+- `test/oauth-http.test.ts`: вместо теста отсутствующей RPC/CLI-обёртки проверить HTTP-адаптер на фикстурах: методы, тела, кодирование ID, 204, callback, ручную вставку, отмену, expired, повторный вход и подмену credential. Проверить отсутствие секретных маркеров в выводе и обращений к `Process`, постоянному `Store` и несвязанным ID.
+- В Rune сравнить плашку с `"/Applications/OpenCode (Rune).app/Contents/Resources/opencode-cli" mcp list` в той же Location. Для `gitlab-mcp` оператор выбирает сервер, каталог и аккаунт, допускающий выход. Проверить callback, отдельным заходом ручную вставку при `paste:true`, выход, восстановление входа и сохранность соседних строк. Не прикладывать URL или коды. Отсутствие `gitlab-mcp` означает непроверенный сценарий.
+- Оператор решает, нужны ли выбор из нескольких аккаунтов, обязательные формы OAuth и HTTP для доверенного локального IdP. До решения такие случаи недоступны. При расхождении dev-бинаря с проверенной схемой сначала проверить установленную пару на тестовой интеграции, не включать процессный обход.
+
+**Минимальный первый релиз.** Плашка, список и OAuth для однозначной интеграции в текущем чате, браузерный вход с ручным завершением, подтверждаемый выход и обновление без перезапуска. Несколько аккаунтов, формы провайдеров, RPC, CLI/PTY, автодеплой и публикация пакета отложены.

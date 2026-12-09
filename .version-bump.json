@@ -1,0 +1,13 @@
+{
+  "version": "0.1.0",
+  "files": [
+    {
+      "path": "package.json",
+      "field": "version"
+    },
+    {
+      "path": "plugins/mcp-auth/plugin.toml",
+      "field": "version"
+    }
+  ]
+}

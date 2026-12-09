@@ -1,0 +1,12 @@
+{
+	"name": "@eremezov/mcp-auth",
+	"version": "0.1.0",
+	"private": true,
+	"type": "commonjs",
+	"scripts": {
+		"test": "node --test test/*.test.cjs",
+		"version:bump": ".deploy/bump-version.sh",
+		"version:check": ".deploy/validate-versions.sh",
+		"check": "npm test && npm run version:check"
+	}
+}
