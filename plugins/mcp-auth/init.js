@@ -33,7 +33,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	const scopeKey = (session) => JSON.stringify([session.serverId, session.directory]);
 	const scopeOf = (session) => {
-		const directory = session.directory || composer.Directory();
+		const directory = composer.Directory() || session.directory;
 		return {
 			...(session.serverId ? { server: session.serverId } : {}),
 			...(directory ? { directory } : {}),
@@ -632,7 +632,7 @@ module.exports = plugin.defineWindow((ctx) => {
 				body.push(
 					ui.text(
 						tr("empty", {
-							dir: session.directory || composer.Directory() || "?",
+							dir: composer.Directory() || session.directory || "?",
 						}),
 						{ size: 14.52 },
 					),
