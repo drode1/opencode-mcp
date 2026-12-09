@@ -260,7 +260,8 @@ test("an English catalog shows the same counter format", async () => {
 	});
 	await english.ready();
 	assert.equal(english.pill("S1").label, "1 mcp's");
-	assert.ok(english.texts().includes("The MCP has no integration link."));
+	assert.ok(english.texts().includes("a"));
+	assert.equal(english.texts().includes("The MCP has no integration link."), false);
 });
 
 test("a single OAuth method with needs_auth offers Auth and starts the browser attempt", async () => {
@@ -523,7 +524,7 @@ test("an ambiguous integration link disables the action and shows the reason", a
 	});
 	await unlinked.ready();
 	assert.equal(unlinked.button("Недоступно"), undefined);
-	assert.ok(unlinked.texts().includes("У MCP нет связи с интеграцией."));
+	assert.equal(unlinked.texts().includes("У MCP нет связи с интеграцией."), false);
 });
 
 test("closing the dialog cancels its attempt and deletes only that attempt", async () => {

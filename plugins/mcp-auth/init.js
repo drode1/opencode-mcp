@@ -43,7 +43,6 @@ module.exports = plugin.defineWindow((ctx) => {
 		`/api/integration/${server.EncodeUri(integrationID)}`;
 	const attemptPath = (attempt) =>
 		`${integrationPath(attempt.integrationID)}/connect/oauth/${server.EncodeUri(attempt.attemptID)}`;
-	const statusText = (status) => tr(STATUS_KEYS[status] ?? "statusUnknown");
 	const rowsOf = (session) => stateFor(session).rows || [];
 
 	async function request(session, method, path, body) {
@@ -536,15 +535,14 @@ module.exports = plugin.defineWindow((ctx) => {
 			row.title && row.title !== row.name
 				? `${row.name} · ${row.title}`
 				: row.name;
-		const details = [
-			ui.text(name, { size: 14.52, weight: "semibold" }),
-			ui.text(statusText(row.status), { size: 12 }),
-		];
-		if (row.reason) details.push(ui.text(tr(row.reason), { size: 12 }));
+		const details = [ui.text(name, { size: 14.52, weight: "semibold" })];
+		if (row.reason && row.reason !== "reasonNoIntegration")
+			details.push(ui.text(tr(row.reason), { size: 12 }));
 		const action = row.action === "auth" || row.action === "unauth" ? row.action : null;
 		const control = action
 			? ui.button({
 					text: tr(action),
+					...(action === "unauth" ? { variant: "danger" } : {}),
 					onPress: view.Handler(() =>
 						action === "auth" ? startAuth(session, row) : signOut(session, row),
 					),
