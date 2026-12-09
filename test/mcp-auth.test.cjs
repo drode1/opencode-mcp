@@ -643,9 +643,9 @@ test("the catalogs and the manifests agree", () => {
 	const manifest = readFileSync(join(pluginDir, "plugin.toml"), "utf8");
 	const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 	assert.equal(pkg.name, "@eremezov/mcp-auth");
-	assert.equal(pkg.version, "0.1.0");
+	const version = pkg.version;
 	assert.equal(pkg.type, "commonjs");
-	assert.match(manifest, /version = "0\.1\.0"/);
+	assert.match(manifest, new RegExp('version = "' + version.replaceAll(".", "\.") + '"'));
 	assert.match(manifest, /contract = "1\.15"/);
 	assert.match(manifest, /id = "mcp-auth"/);
 	assert.doesNotMatch(manifest, /\[\[stores\]\]/);
