@@ -63,7 +63,7 @@ node --test test/*.test.cjs
 
 ## Репозиторий и релизы
 
-- Исходники: `https://github.com/drode1/opencode-mcp-auth.git`
+- Исходники: `https://github.com/drode1/opencode-mcp.git`
 - CI: `.forgejo/workflows/ci.yml` запускает тесты и `version:check` на PR и на push в `main`.
 - На push в `main` задание `bump-and-tag` поднимает patch-версию, ставит тег и публикует релиз Forgejo.
 - Версия синхронизируется в `package.json` и `plugins/mcp-auth/plugin.toml` через `.deploy/bump-version.sh`.
