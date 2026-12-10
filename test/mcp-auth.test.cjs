@@ -309,6 +309,8 @@ test("a single OAuth method with needs_auth offers Auth and starts the browser a
 		JSON.stringify(post.options),
 		JSON.stringify({ server: "local", directory: "/work" }),
 	);
+	assert.equal(plugin.button("Auth").loading, true);
+	assert.ok(plugin.buttons().every((button) => button.size === "normal"));
 	const texts = plugin.texts();
 	assert.ok(texts.includes("Домен: gitlab.example.com"));
 	assert.ok(plugin.button("Открыть браузер"));
@@ -452,6 +454,49 @@ test("a sole OAuth credential offers Unauth and deletes it after confirmation", 
 	);
 	assert.ok(plugin.texts().includes("Выход выполнен."));
 	assert.ok(plugin.button("Auth"), "the row offers Auth after the logout");
+});
+
+test("a schema error keeps OAuth controls and reauth reuses the label without logging out", async () => {
+	const mcp = { name: "demo", integrationID: "i1", status: { status: "schema_error" } };
+	const connections = [{ id: "old", type: "credential", method: "oauth", label: "work" }];
+	const plugin = create({ handler: lists([mcp], [{ ...oauthIntegration, connections }]) });
+	await plugin.ready();
+	assert.ok(plugin.button("Unauth"));
+	assert.equal(plugin.button("Auth"), undefined);
+	const reauth = plugin.button("Reauth");
+	assert.equal(reauth.size, "normal");
+	assert.equal(reauth.fill, "status-success");
+	await reauth.onPress();
+	const post = plugin.calls.find((call) => call.method === "POST");
+	assert.equal(post.body.label, "work");
+	assert.equal(plugin.calls.some((call) => call.method === "DELETE"), false);
+	connections.pop();
+	await plugin.button("Обновить").onPress();
+	assert.ok(plugin.button("Auth"));
+	assert.equal(plugin.button("Reauth"), undefined);
+});
+
+test("refresh shows loading, reports malformed lists and recovers on retry", async () => {
+	let hold;
+	let phase = "ok";
+	const plugin = create({ handler: (method, path) => {
+		if (path === "/api/integration" && phase === "broken")
+			return new Promise((resolve) => { hold = resolve; });
+		return lists([{ name: "demo", integrationID: "i1", status: { status: "failed" } }], [oauthIntegration])(method, path);
+	}});
+	await plugin.ready();
+	phase = "broken";
+	const pending = plugin.button("Обновить").onPress();
+	assert.equal(plugin.button("Обновить").loading, true);
+	hold({ ok: true, json: { data: {} } });
+	await pending;
+	assert.equal(plugin.button("Обновить").loading, false);
+	assert.equal(plugin.button("Auth"), undefined);
+	assert.ok(plugin.texts().some((text) => text.includes("Не удалось прочитать")));
+	phase = "ok";
+	await plugin.button("Обновить").onPress();
+	assert.ok(plugin.button("Auth"));
+	assert.equal(plugin.button("Auth").fill, "status-success");
 });
 
 test("an ambiguous integration link disables the action and shows the reason", async () => {

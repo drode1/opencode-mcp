@@ -5,6 +5,7 @@
  "error": "Не удалось прочитать список MCP. Нажмите «Обновить».",
  "empty": "В этом каталоге нет MCP: {{dir}}",
  "refresh": "Обновить",
+ "reauth": "Reauth",
  "auth": "Auth",
  "unauth": "Unauth",
  "unavailable": "Недоступно",

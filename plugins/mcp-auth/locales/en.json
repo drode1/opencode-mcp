@@ -5,6 +5,7 @@
  "error": "Could not read the MCP list. Press Refresh.",
  "empty": "No MCP in this directory: {{dir}}",
  "refresh": "Refresh",
+ "reauth": "Reauth",
  "auth": "Auth",
  "unauth": "Unauth",
  "unavailable": "Unavailable",
