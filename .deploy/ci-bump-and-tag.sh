@@ -10,20 +10,11 @@ MANIFEST="$ROOT/.deploy/version-manifest.py"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${GITHUB_SERVER_URL:?GITHUB_SERVER_URL is required}"
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
-: "${RELEASE_DEPLOY_KEY:?RELEASE_DEPLOY_KEY is required}"
-: "${RELEASE_KNOWN_HOSTS:?RELEASE_KNOWN_HOSTS is required}"
 
 log() { printf '%s\n' "$*" >&2; }
 die() { log "Ошибка: $*"; exit 1; }
 
 cd "$ROOT"
-ssh_dir=$(mktemp -d)
-trap 'rm -rf -- "$ssh_dir"' EXIT
-printf '%s\n' "$RELEASE_DEPLOY_KEY" > "$ssh_dir/key"
-printf '%s\n' "$RELEASE_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-chmod 600 "$ssh_dir/key"
-export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
-git remote set-url origin "ssh://git@git.example.com:6222/${GITHUB_REPOSITORY}.git"
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || die 'HEAD не совпадает с проверенным коммитом'
 git config user.name 'forgejo-actions[bot]'
 git config user.email 'forgejo-actions[bot]@users.noreply.local'

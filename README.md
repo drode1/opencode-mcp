@@ -65,5 +65,5 @@ npm run check
 
 - Исходники: `https://github.com/drode1/opencode-mcp.git`
 - CI: `.forgejo/workflows/ci.yml`. Job `validate` запускает `npm run check` и `git diff --check` на PR, ручном запуске и push в `main`.
-- Job `release` на push в `main` поднимает patch-версию в `package.json`, `plugins/mcp-auth/plugin.toml` и `.version-bump.json`, отправляет коммит выпуска в `main` по SSH deploy key, ставит тег `vX.Y.Z` и создаёт Forgejo Release.
+- Job `release` на push в `main` поднимает patch-версию в `package.json`, `plugins/mcp-auth/plugin.toml` и `.version-bump.json`, отправляет коммит выпуска в `main` встроенным токеном runner, ставит тег `vX.Y.Z` и создаёт Forgejo Release.
 - Для постоянной установки копируйте `plugins/mcp-auth` из checkout выпущенного тега `vX.Y.Z`. Bare-теги `0.1.0`-`0.1.7` остались от прежнего ряда, `v0.1.7` указывает на тот же коммит, что и `0.1.7`.
