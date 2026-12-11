@@ -9,5 +9,6 @@
       "path": "plugins/mcp-auth/plugin.toml",
       "field": "version"
     }
-  ]
+  ],
+  "artifacts": []
 }

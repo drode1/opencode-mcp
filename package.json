@@ -5,8 +5,8 @@
 	"type": "commonjs",
 	"scripts": {
 		"test": "node --test test/*.test.cjs",
-		"version:bump": ".deploy/bump-version.sh",
-		"version:check": ".deploy/validate-versions.sh",
+		"version:bump": "bash .deploy/bump-version.sh",
+		"version:check": "bash .deploy/validate-versions.sh",
 		"check": "npm test && npm run version:check"
 	}
 }

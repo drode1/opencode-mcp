@@ -49,10 +49,10 @@
 
 ```bash
 cd "/Users/remezov/Documents/projects/personal-dev/omp/plugins/mcp-auth"
-node --test test/*.test.cjs
+npm run check
 ```
 
-Тесты работают на фикстурах: подменяют `@opencode/plugin`, `@opencode/ui` и сервисы Rune, реальные запросы не отправляются, токены и credential value не используются.
+`npm run check` запускает тесты и сверку версий. Тесты работают на фикстурах: подменяют `@opencode/plugin`, `@opencode/ui` и сервисы Rune, реальные запросы не отправляются, токены и credential value не используются.
 
 ## Файлы
 
@@ -64,6 +64,6 @@ node --test test/*.test.cjs
 ## Репозиторий и релизы
 
 - Исходники: `https://github.com/drode1/opencode-mcp.git`
-- CI: `.forgejo/workflows/ci.yml` запускает тесты и `version:check` на PR и на push в `main`.
-- На push в `main` задание `bump-and-tag` поднимает patch-версию, ставит тег и публикует релиз Forgejo.
-- Версия синхронизируется в `package.json` и `plugins/mcp-auth/plugin.toml` через `.deploy/bump-version.sh`.
+- CI: `.forgejo/workflows/ci.yml`. Job `validate` запускает `npm run check` и `git diff --check` на PR, ручном запуске и push в `main`.
+- Job `release` на push в `main` поднимает patch-версию в `package.json`, `plugins/mcp-auth/plugin.toml` и `.version-bump.json`, отправляет коммит выпуска в `main` по SSH deploy key, ставит тег `vX.Y.Z` и создаёт Forgejo Release.
+- Для постоянной установки копируйте `plugins/mcp-auth` из checkout выпущенного тега `vX.Y.Z`. Bare-теги `0.1.0`-`0.1.7` остались от прежнего ряда, `v0.1.7` указывает на тот же коммит, что и `0.1.7`.

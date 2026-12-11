@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
-IFS=$'\n\t'
+set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 CONFIG="$ROOT/.version-bump.json"
+tag=''
 
-[[ -f "$CONFIG" ]] || { printf '%s\n' "Ошибка: отсутствует .version-bump.json" >&2; exit 1; }
+if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
+  tag=${GITHUB_REF_NAME:-}
+elif [[ -n ${CI_COMMIT_TAG:-} ]]; then
+  tag=$CI_COMMIT_TAG
+fi
 
-python3 "$ROOT/.deploy/version-manifest.py" validate "$ROOT" "$CONFIG" "${CI_COMMIT_TAG-}"
+exec python3 "$ROOT/.deploy/version-manifest.py" check "$ROOT" "$CONFIG" "$tag"
