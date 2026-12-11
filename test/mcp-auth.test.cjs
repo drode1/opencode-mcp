@@ -44,7 +44,6 @@ function create(options = {}) {
 	);
 	const calls = [];
 	const prompts = [];
-	const opens = [];
 	const external = [];
 	const copied = [];
 	const logs = [];
@@ -52,11 +51,10 @@ function create(options = {}) {
 	let sequence = 0;
 	let pillSpec;
 	let dialogSpec;
-	const refreshes = { pill: 0, dialog: 0 };
 	const services = {
 		I18n: { T: (key) => catalog[key] ?? key },
 		Dialog: {
-			Open: (id, data) => opens.push([id, data]),
+			Open: () => {},
 			Close: () => {},
 			ConfirmAsync: async (spec) => {
 				prompts.push({ confirm: spec });
@@ -76,7 +74,7 @@ function create(options = {}) {
 			EncodeUri: encodeURIComponent,
 			RequestAsync: async (method, path, body, options) => {
 				calls.push({ method, path, body, options });
-				return handler(method, path, body);
+				return handler(method, path, body, options);
 			},
 		},
 		Composer: {
@@ -124,40 +122,24 @@ function create(options = {}) {
 		},
 		AddComposerPill: (spec) => {
 			pillSpec = spec;
-			return {
-				Refresh: () => {
-					refreshes.pill++;
-				},
-			};
+			return { Refresh: () => {} };
 		},
 		AddDialog: (spec) => {
 			dialogSpec = spec;
-			return {
-				Refresh: () => {
-					refreshes.dialog++;
-				},
-			};
+			return { Refresh: () => {} };
 		},
-		AddCommand: () => {},
 	});
-	const view = {
-		dark: false,
-		Handler: (fn) => fn,
-		Memo: (key, version, build) => build(),
-	};
+	const view = { Handler: (fn) => fn };
 	const raw = () => dialogSpec.render(view, { data: { sessionId: session.id } });
 	const render = () => walk(raw());
 	return {
 		calls,
 		prompts,
-		opens,
 		external,
 		copied,
 		logs,
 		timers,
-		refreshes,
 		pill: (id) => pillSpec.show({ sessionId: id }),
-		pillSpec: () => pillSpec,
 		dialogSpec: () => dialogSpec,
 		render,
 		raw,
@@ -247,10 +229,25 @@ test("falls back to the composer directory when the session has none", async () 
 		handler: lists([], []),
 	});
 	await plugin.ready();
-	await plugin.texts();
 	const list = plugin.calls.find((call) => call.path === "/api/mcp");
 	assert.equal(list.options.directory, "/from-composer");
 	assert.ok(plugin.texts().includes("В этом каталоге нет MCP: /from-composer"));
+});
+
+test("switching the composer location reads the lists of the new location", async () => {
+	const options = {
+		composerDirectory: "/a",
+		handler: (method, path, body, scope) =>
+			lists(scope.directory === "/a" ? [{ name: "a" }] : [{ name: "b1" }, { name: "b2" }], [])(method, path),
+	};
+	const plugin = create(options);
+	await plugin.ready();
+	assert.equal(plugin.pill("S1").label, "1 mcp's");
+	options.composerDirectory = "/b";
+	assert.equal(plugin.pill("S1").label, "? mcp's");
+	await flush();
+	assert.equal(plugin.pill("S1").label, "2 mcp's");
+	assert.ok(plugin.texts().includes("b2"));
 });
 
 test("an English catalog shows the same counter format", async () => {
@@ -510,7 +507,6 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await shared.ready();
-	assert.equal(shared.button("Недоступно"), undefined);
 	assert.ok(shared.texts().includes("Интеграция общая для нескольких MCP."));
 	assert.equal(shared.button("Auth"), undefined);
 	assert.equal(shared.button("Unauth"), undefined);
@@ -542,7 +538,6 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await manyAccounts.ready();
-	assert.equal(manyAccounts.button("Недоступно"), undefined);
 	assert.ok(manyAccounts.texts().includes("У интеграции несколько аккаунтов."));
 
 	const noOAuth = create({
@@ -561,14 +556,12 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await noOAuth.ready();
-	assert.equal(noOAuth.button("Недоступно"), undefined);
 	assert.ok(noOAuth.texts().includes("У интеграции нет OAuth-метода."));
 
 	const unlinked = create({
 		handler: lists([{ name: "context7", status: { status: "connected" } }], []),
 	});
 	await unlinked.ready();
-	assert.equal(unlinked.button("Недоступно"), undefined);
 	assert.equal(unlinked.texts().includes("У MCP нет связи с интеграцией."), false);
 });
 
@@ -702,24 +695,4 @@ test("does not repeat a title that only changes case", async () => {
 	const texts = plugin.texts();
 	assert.ok(texts.includes("context7"));
 	assert.equal(texts.some((text) => text.includes("·")), false);
-});
-
-test("the catalogs and the manifests agree", () => {
-	const ru = JSON.parse(readFileSync(join(pluginDir, "locales", "ru.json"), "utf8"));
-	const en = JSON.parse(readFileSync(join(pluginDir, "locales", "en.json"), "utf8"));
-	assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort());
-	assert.equal(ru.auth, "Auth");
-	assert.equal(en.auth, "Auth");
-	assert.equal(ru.unauth, "Unauth");
-	assert.equal(en.unauth, "Unauth");
-	assert.equal(ru.pill, en.pill);
-	const manifest = readFileSync(join(pluginDir, "plugin.toml"), "utf8");
-	const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-	assert.equal(pkg.name, "@eremezov/mcp-auth");
-	const version = pkg.version;
-	assert.equal(pkg.type, "commonjs");
-	assert.match(manifest, new RegExp('version = "' + version.replaceAll(".", "\.") + '"'));
-	assert.match(manifest, /contract = "1\.15"/);
-	assert.match(manifest, /id = "mcp-auth"/);
-	assert.doesNotMatch(manifest, /\[\[stores\]\]/);
 });

@@ -3,12 +3,7 @@ const ui = require("@opencode/ui");
 
 const POLL_MS = 500;
 const ATTEMPT_LIMIT_MS = 5 * 60 * 1000;
-const STATUS_KEYS = {
-	connected: "statusConnected",
-	needs_auth: "statusNeedsAuth",
-	failed: "statusFailed",
-	disabled: "statusDisabled",
-};
+const KNOWN_STATUSES = new Set(["connected", "pending", "needs_auth", "failed", "disabled"]);
 
 module.exports = plugin.defineWindow((ctx) => {
 	const i18n = ctx.GetService("I18n");
@@ -31,7 +26,6 @@ module.exports = plugin.defineWindow((ctx) => {
 		);
 	}
 
-	const scopeKey = (session) => JSON.stringify([session.serverId, session.directory]);
 	const scopeOf = (session) => {
 		const directory = composer.Directory() || session.directory;
 		return {
@@ -39,10 +33,11 @@ module.exports = plugin.defineWindow((ctx) => {
 			...(directory ? { directory } : {}),
 		};
 	};
+	const scopeKey = (session) => JSON.stringify(scopeOf(session));
 	const integrationPath = (integrationID) =>
 		`/api/integration/${server.EncodeUri(integrationID)}`;
-	const attemptPath = (attempt) =>
-		`${integrationPath(attempt.integrationID)}/connect/oauth/${server.EncodeUri(attempt.attemptID)}`;
+	const attemptPath = ({ integrationID, attemptID }) =>
+		`${integrationPath(integrationID)}/connect/oauth/${server.EncodeUri(attemptID)}`;
 	const button = (props) => ui.button({ size: "normal", ...props });
 
 	async function request(session, method, path, body) {
@@ -158,10 +153,9 @@ module.exports = plugin.defineWindow((ctx) => {
 						oauth.length > 1 ? "reasonManyMethods" : "reasonOtherMethods",
 				};
 			const method = oauth[0];
-			const methodID = method.id ?? method.methodID ?? null;
+			const methodID = typeof method.id === "string" && method.id ? method.id : null;
 			if (!methodID) return { ...row, reason: "reasonUnsupported" };
-			if (method.form || method.required || method.requiresForm)
-				return { ...row, reason: "reasonForm" };
+			if (method.form) return { ...row, reason: "reasonForm" };
 			if (!Array.isArray(integration.connections)) return { ...row, reason: "reasonUnsupported" };
 			const connections = integration.connections;
 			const credentials = connections.filter(
@@ -175,7 +169,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (connections.length > credentials.length)
 				return { ...row, reason: "reasonUnsupported" };
 			if (status === "disabled") return { ...row, reason: "reasonDisabled" };
-			if (!Object.hasOwn(STATUS_KEYS, status)) row.reason = "reasonUnknown";
+			if (!KNOWN_STATUSES.has(status)) row.reason = "reasonUnknown";
 			if (status === "failed") row.reason = "reasonFailed";
 			const credential = credentials[0];
 			if (credential && typeof credential.id !== "string")
@@ -216,12 +210,8 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 	}
 
-	async function discard(session, integrationID, attemptID) {
-		await request(
-			session,
-			"DELETE",
-			`${integrationPath(integrationID)}/connect/oauth/${server.EncodeUri(attemptID)}`,
-		);
+	async function discard(session, attempt) {
+		await request(session, "DELETE", attemptPath(attempt));
 	}
 
 	function schedule(key, session, attempt) {
@@ -269,12 +259,9 @@ module.exports = plugin.defineWindow((ctx) => {
 			body,
 		);
 		if (attempts.get(key) !== attempt) {
-			if (response && response.ok && response.json?.data?.attemptID)
-				await discard(
-					session,
-					row.integrationID,
-					response.json.data.attemptID,
-				);
+			const attemptID = response && response.ok ? response.json?.data?.attemptID : null;
+			if (attemptID)
+				await discard(session, { integrationID: row.integrationID, attemptID });
 			return;
 		}
 		const data = response && response.ok ? response.json?.data : undefined;
@@ -348,8 +335,7 @@ module.exports = plugin.defineWindow((ctx) => {
 	async function stop(key, session, attempt, noticeKey) {
 		clearTimer(attempt);
 		if (attempts.get(key) === attempt) attempts.delete(key);
-		if (attempt.attemptID)
-			await discard(session, attempt.integrationID, attempt.attemptID);
+		if (attempt.attemptID) await discard(session, attempt);
 		if (noticeKey) notify(session, noticeKey);
 		dialog.Refresh();
 	}
@@ -420,11 +406,10 @@ module.exports = plugin.defineWindow((ctx) => {
 		await submit(scopeKey(session), session, attempt, code);
 	}
 
-	function cancelAttempt(session, noticeKey) {
+	function cancelAttempt(session) {
 		const key = scopeKey(session);
 		const attempt = attempts.get(key);
-		if (!attempt) return;
-		void stop(key, session, attempt, noticeKey);
+		if (attempt) void stop(key, session, attempt, null);
 	}
 
 	async function signOut(session, row) {
@@ -551,7 +536,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		controls.push(
 			button({
 				text: tr("cancel"),
-				onPress: view.Handler(() => cancelAttempt(session, null)),
+				onPress: view.Handler(() => cancelAttempt(session)),
 			}),
 		);
 		nodes.push(ui.row({ gap: 8, align: "center", shrink: false }, controls));
