@@ -578,7 +578,7 @@ module.exports = plugin.defineWindow((ctx) => {
 						tr("empty", {
 							dir: composer.Directory() || session.directory || "?",
 						}),
-						{ size: 14.52 },
+						{ size: 14.52, wrap: true },
 					),
 				);
 			if (state.rows)
