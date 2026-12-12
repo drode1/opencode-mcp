@@ -1,5 +1,5 @@
 id = "mcp-auth"
 name = "MCP Auth"
-version = "0.1.9"
+version = "0.1.10"
 contract = "1.15"
 description = "Вход и выход MCP по OAuth в текущей Location"
