@@ -25,12 +25,12 @@
    ```
 
 2. Включите плагин `MCP Auth` в Rune и откройте чат.
-3. Проверьте плашку: число должно совпадать с `"/Applications/OpenCode (Rune).app/Contents/Resources/opencode-cli" mcp list` в той же Location.
+3. Проверьте плашку: число должно совпадать с `"/Applications/OpenCode Dev.app/Contents/Resources/opencode-cli" mcp list` в той же Location.
 
 Разовая проверка без установки:
 
 ```bash
-"/Applications/OpenCode (Rune).app/Contents/MacOS/opencode-desktop" \
+"/Applications/OpenCode Dev.app/Contents/MacOS/opencode-desktop" \
   --plugin-dir "/Users/remezov/Documents/projects/personal-dev/omp/plugins/mcp-auth/plugins/mcp-auth"
 ```
 
