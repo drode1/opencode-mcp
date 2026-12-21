@@ -13,7 +13,8 @@ The plugin uses only the public Rune API and the server HTTP API. It has no RPC 
 
 ## What it does
 
-- The badge above the composer shows `<N> MCP` for the current Location, and `? MCP` before the first answer or on error.
+- The badge above the composer shows `<N> MCP` for the current Location, `? MCP` before the first answer or when the session is unavailable, and `! MCP` when the list cannot be read. An empty list is `0 MCP`.
+- The count loads at startup and updates on session or Location changes and MCP, integration or credential events. These background refreshes do not open the window or start OAuth.
 - Hover over the status icon or focus it with Tab for details. Signed-in servers offer `Unauth` and `Reauth`. Before sign-in or on error, use `Auth`. Use `Refresh` to reload the list.
 - `Auth` and `Reauth` start OAuth for the selected MCP through `POST /api/integration/{id}/connect/oauth`, then open the validated HTTPS authorization URL. The dialog keeps `Open browser` and `Copy link` as manual fallbacks. In `auto` mode the status is polled every 500 ms; in `paste` mode you can paste the redirect URL into a hidden field.
 - Sign-out deletes the only OAuth credential of that integration after you confirm.

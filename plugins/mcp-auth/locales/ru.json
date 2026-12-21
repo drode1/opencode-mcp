@@ -1,6 +1,7 @@
 {
  "title": "MCP Auth",
  "pill": "{{count}} MCP",
+ "pillError": "Список MCP недоступен",
  "loading": "Загрузка…",
  "error": "Не удалось прочитать список MCP. Нажмите «Обновить».",
  "empty": "В этом каталоге нет MCP: {{dir}}",

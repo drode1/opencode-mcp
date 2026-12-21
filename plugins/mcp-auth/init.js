@@ -14,6 +14,9 @@ module.exports = plugin.defineWindow((ctx) => {
 	const composer = ctx.GetService("Composer");
 	const states = new Map();
 	const attempts = new Map();
+	let activeSessionId = null;
+	let activeScopeKey = null;
+	let counterRefreshQueued = false;
 
 	function tr(key, args) {
 		const text = i18n.T(key, args);
@@ -40,9 +43,9 @@ module.exports = plugin.defineWindow((ctx) => {
 		`${integrationPath(integrationID)}/connect/oauth/${server.EncodeUri(attemptID)}`;
 	const button = (props) => ui.button({ size: "normal", h: 31, ...props });
 
-	async function request(session, method, path, body) {
+	async function request(session, method, path, body, scope = scopeOf(session)) {
 		try {
-			return await server.RequestAsync(method, path, body, scopeOf(session));
+			return await server.RequestAsync(method, path, body, scope);
 		} catch {
 			return null;
 		}
@@ -53,10 +56,13 @@ module.exports = plugin.defineWindow((ctx) => {
 		let state = states.get(key);
 		if (!state) {
 			state = {
+				key,
+				scope: scopeOf(session),
 				loading: false,
 				error: false,
 				rows: null,
 				started: false,
+				refreshAgain: false,
 				notice: null,
 			};
 			states.set(key, state);
@@ -73,10 +79,14 @@ module.exports = plugin.defineWindow((ctx) => {
 		return state;
 	}
 
-	function requestLists(session, state) {
-		if (state.loading) return state.pending;
+	function requestLists(session, state, force = false) {
+		if (state.key !== scopeKey(session)) return Promise.resolve(null);
+		if (state.loading) {
+			if (force) state.refreshAgain = true;
+			return state.pending;
+		}
 		state.loading = true;
-		state.pending = readRows(session).then((rows) => {
+		state.pending = readRows(session, state.scope).then((rows) => {
 			state.rows = rows;
 			state.error = false;
 			return rows;
@@ -86,6 +96,10 @@ module.exports = plugin.defineWindow((ctx) => {
 			return null;
 		}).finally(() => {
 			state.loading = false;
+			if (state.refreshAgain) {
+				state.refreshAgain = false;
+				return requestLists(session, state);
+			}
 			pill.Refresh();
 			dialog.Refresh();
 		});
@@ -93,13 +107,13 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	function refreshLists(session) {
-		return requestLists(session, ensureState(session));
+		return requestLists(session, ensureState(session), true);
 	}
 
-	async function readRows(session) {
+	async function readRows(session, scope) {
 		const [mcps, integrations] = await Promise.all([
-			request(session, "GET", "/api/mcp"),
-			request(session, "GET", "/api/integration"),
+			request(session, "GET", "/api/mcp", undefined, scope),
+			request(session, "GET", "/api/integration", undefined, scope),
 		]);
 		if (!mcps || !mcps.ok || !Array.isArray(mcps.json?.data))
 			throw Error("mcp list unavailable");
@@ -477,9 +491,11 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	const open = (sessionId) => {
+		activeSessionId = sessionId;
 		const session = sessions.Get(sessionId);
 		if (session) {
 			const state = ensureState(session);
+			activeScopeKey = state.key;
 			state.notice = null;
 			state.started = true;
 			requestLists(session, state);
@@ -490,11 +506,28 @@ module.exports = plugin.defineWindow((ctx) => {
 	const pill = ctx.AddComposerPill({
 		id: "servers",
 		show: ({ sessionId }) => {
+			activeSessionId = sessionId ?? null;
 			const session = sessions.Get(sessionId);
-			if (!session) return { icon: "mcp-plug", label: tr("pill", { count: "?" }), title: tr("title") };
-			const state = stateFor(session);
-			const count = state.rows ? state.rows.length : "?";
-			return { icon: "mcp-plug", label: tr("pill", { count }), title: tr("title") };
+			if (!session) {
+				activeScopeKey = null;
+				return { icon: "mcp-plug", label: tr("pill", { count: "?" }), title: tr("title") };
+			}
+			const key = scopeKey(session);
+			const scopeChanged = activeScopeKey !== null && activeScopeKey !== key;
+			activeScopeKey = key;
+			const state = ensureState(session);
+			if (!state.started) {
+				state.started = true;
+				void requestLists(session, state);
+			} else if (scopeChanged && !state.loading) {
+				void requestLists(session, state, true);
+			}
+			const count = state.error ? "!" : state.rows === null ? "?" : state.rows.length;
+			return {
+				icon: "mcp-plug",
+				label: tr("pill", { count }),
+				title: state.error ? tr("pillError") : tr("title"),
+			};
 		},
 		run: ({ sessionId }) => open(sessionId),
 	});
@@ -651,7 +684,7 @@ module.exports = plugin.defineWindow((ctx) => {
 						onPress: view.Handler(() => {
 							const current = stateFor(session);
 							current.notice = null;
-							const pending = requestLists(session, current);
+							const pending = requestLists(session, current, true);
 							dialog.Refresh();
 							return pending;
 						}),
@@ -677,10 +710,85 @@ module.exports = plugin.defineWindow((ctx) => {
 		},
 	});
 
-	const redraw = () => {
+	function redraw() {
 		pill.Refresh();
 		dialog.Refresh();
-	};
-	sessions.Changed.Connect(redraw);
-	sessions.RoutedChanged.Connect(redraw);
+	}
+
+	function sessionIDFrom(value) {
+		if (typeof value === "string") return value;
+		if (typeof value?.sessionId === "string") return value.sessionId;
+		if (typeof value?.id === "string") return value.id;
+		if (typeof value?.session?.id === "string") return value.session.id;
+		return null;
+	}
+
+	function eventDirectory(event) {
+		const candidates = [
+			event?.location?.directory,
+			event?.properties?.location?.directory,
+			event?.properties?.directory,
+			event?.directory,
+			typeof event?.location === "string" ? event.location : null,
+		];
+		return candidates.find((value) => typeof value === "string") ?? null;
+	}
+
+	function refreshActiveCounter() {
+		const session = sessions.Get(activeSessionId);
+		if (!session) {
+			redraw();
+			return;
+		}
+		const state = ensureState(session);
+		activeScopeKey = state.key;
+		state.started = true;
+		void requestLists(session, state, true);
+	}
+
+	function queueCounterRefresh(event) {
+		const session = sessions.Get(activeSessionId);
+		const directory = eventDirectory(event);
+		if (
+			directory !== null &&
+			session &&
+			scopeOf(session).directory !== directory
+		)
+			return;
+		if (counterRefreshQueued) return;
+		counterRefreshQueued = true;
+		Promise.resolve().then(() => {
+			counterRefreshQueued = false;
+			refreshActiveCounter();
+		});
+	}
+
+	function onSessionChanged(value) {
+		const changedSessionID = sessionIDFrom(value);
+		if (changedSessionID && changedSessionID !== activeSessionId) {
+			redraw();
+			return;
+		}
+		redraw();
+		const session = sessions.Get(activeSessionId);
+		if (!session) return;
+		const state = ensureState(session);
+		if (state.error && !state.loading) queueCounterRefresh();
+	}
+
+	function onRoutedChanged(value) {
+		const routedSessionID = sessionIDFrom(value);
+		if (routedSessionID) activeSessionId = routedSessionID;
+		redraw();
+		const session = sessions.Get(activeSessionId);
+		if (!session) return;
+		const state = ensureState(session);
+		if (state.error && !state.loading) queueCounterRefresh();
+	}
+
+	sessions.Changed.Connect(onSessionChanged);
+	sessions.RoutedChanged.Connect(onRoutedChanged);
+	server.Connected.Connect(() => queueCounterRefresh());
+	for (const prefix of ["mcp.", "integration.", "credential."])
+		server.OnEvent(prefix).Connect((event) => queueCounterRefresh(event));
 });

@@ -50,14 +50,24 @@ function create(options = {}) {
 	const copied = [];
 	const logs = [];
 	const timers = new Map();
+	const opens = [];
+	const sessionChanged = signal();
+	const routedChanged = signal();
+	const connected = signal();
+	const eventListeners = new Map();
+	const sessionsById = new Map([[session.id, session]]);
+	if (options.session) sessionsById.set(options.session.id, options.session);
 	let sequence = 0;
 	let pillSpec;
 	let dialogSpec;
+	let renderedSessionId = options.session?.id ?? session.id;
+	let pillRefreshes = 0;
+	let dialogOpens = 0;
 	const services = {
 		Commands: options.commands ?? { Run: () => false },
 		I18n: { T: (key) => catalog[key] ?? key },
 		Dialog: {
-			Open: () => {},
+			Open: () => { dialogOpens++; opens.push(true); },
 			Close: options.close ?? (() => {}),
 			ConfirmAsync: async (spec) => {
 				prompts.push({ confirm: spec });
@@ -69,19 +79,24 @@ function create(options = {}) {
 			},
 		},
 		Sessions: {
-			Get: (id) => (id === (options.session ?? session).id ? options.session ?? session : null),
-			Changed: { Connect: () => {} },
-			RoutedChanged: { Connect: () => {} },
+			Get: (id) => sessionsById.get(id) ?? null,
+			Changed: sessionChanged,
+			RoutedChanged: routedChanged,
 		},
 		Server: {
 			EncodeUri: encodeURIComponent,
+			Connected: connected,
+			OnEvent: (prefix) => {
+				if (!eventListeners.has(prefix)) eventListeners.set(prefix, []);
+				return { Connect: (fn) => eventListeners.get(prefix).push(fn) };
+			},
 			RequestAsync: async (method, path, body, options) => {
 				calls.push({ method, path, body, options });
 				return handler(method, path, body, options);
 			},
 		},
 		Composer: {
-			Directory: () => options.composerDirectory ?? "/work",
+			Directory: () => options.composerDirectory === undefined ? "/work" : options.composerDirectory,
 		},
 		System: {
 			Now: now,
@@ -128,7 +143,12 @@ function create(options = {}) {
 		},
 		AddComposerPill: (spec) => {
 			pillSpec = spec;
-			return { Refresh: () => {} };
+			return {
+				Refresh: () => {
+					pillRefreshes++;
+					pillSpec.show({ sessionId: renderedSessionId });
+				},
+			};
 		},
 		AddDialog: (spec) => {
 			dialogSpec = spec;
@@ -136,7 +156,7 @@ function create(options = {}) {
 		},
 	});
 	const view = { Handler: (fn) => fn };
-	const raw = () => dialogSpec.render(view, { data: { sessionId: session.id } });
+	const raw = () => dialogSpec.render(view, { data: { sessionId: renderedSessionId } });
 	const render = () => walk(raw());
 	return {
 		calls,
@@ -145,7 +165,26 @@ function create(options = {}) {
 		copied,
 		logs,
 		timers,
-		pill: (id) => pillSpec.show({ sessionId: id }),
+		opens,
+		get dialogOpens() { return dialogOpens; },
+		get pillRefreshes() { return pillRefreshes; },
+		pill: (id) => {
+			renderedSessionId = id;
+			return pillSpec.show({ sessionId: id });
+		},
+		setSession: (next) => sessionsById.set(next.id, next),
+		setComposerDirectory: (directory) => { options.composerDirectory = directory; },
+		emitSessionChanged: (id) => sessionChanged.emit(sessionsById.get(id) ?? id),
+		emitRoutedChanged: (id) => {
+			renderedSessionId = id;
+			routedChanged.emit({ sessionId: id });
+		},
+		emitConnected: (...args) => connected.emit(...args),
+		emitServerEvent: (type, event = {}) => {
+			for (const [prefix, listeners] of eventListeners)
+				if (type.startsWith(prefix))
+					for (const listener of listeners) listener({ ...event, type });
+		},
 		dialogSpec: () => dialogSpec,
 		render,
 		raw,
@@ -163,7 +202,7 @@ function create(options = {}) {
 				.map((node) => node.props)
 				.find((props) => props.text === label),
 		ready: async () => {
-			pillSpec.show({ sessionId: session.id });
+			pillSpec.show({ sessionId: options.session?.id ?? session.id });
 			await flush();
 		},
 		fire: async () => {
@@ -172,6 +211,14 @@ function create(options = {}) {
 			for (const timer of pending) timer.fn();
 			await flush();
 		},
+	};
+}
+
+function signal() {
+	const listeners = [];
+	return {
+		Connect: (listener) => listeners.push(listener),
+		emit: (...args) => { for (const listener of listeners) listener(...args); },
 	};
 }
 
@@ -224,8 +271,157 @@ test("pill counts every MCP of the location and shows a question mark before the
 		handler: () => ({ ok: false, status: 503, text: "" }),
 	});
 	await broken.ready();
-	assert.equal(broken.pill("S1").label, "? MCP");
+	assert.equal(broken.pill("S1").label, "! MCP");
+	assert.equal(broken.pill("S1").title, "Список MCP недоступен");
 	assert.ok(broken.texts().includes("Не удалось прочитать список MCP. Нажмите «Обновить»."));
+});
+
+test("the counter retries after startup failure when the server connects, without opening the dialog", async () => {
+	let connected = false;
+	const plugin = create({
+		handler: (method, path) => connected
+			? lists([{ name: "one" }, { name: "two" }], [])(method, path)
+			: { ok: false, status: 503, text: "" },
+	});
+	await plugin.ready();
+	assert.equal(plugin.pill("S1").label, "! MCP");
+	connected = true;
+	plugin.emitConnected();
+	await flush();
+	assert.equal(plugin.pill("S1").label, "2 MCP");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 2);
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 2);
+	assert.equal(plugin.dialogOpens, 0);
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+	assert.equal(plugin.timers.size, 0);
+});
+
+test("a late session route starts the counter without opening the dialog", async () => {
+	const plugin = create({ handler: lists([{ name: "one" }, { name: "two" }], []) });
+	assert.equal(plugin.pill("late-session").label, "? MCP");
+	plugin.setSession({ id: "late-session", serverId: "local", directory: "/work" });
+	plugin.emitRoutedChanged("late-session");
+	await flush();
+	assert.equal(plugin.pill("late-session").label, "2 MCP");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 1);
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 1);
+	assert.equal(plugin.dialogOpens, 0);
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+});
+
+test("session and project changes refresh the new scope without opening the dialog", async () => {
+	const plugin = create({
+		session: { id: "S1", serverId: "local", directory: "/a" },
+		composerDirectory: "/a",
+		handler: (method, path, body, scope) => {
+			const rows = {
+				"/a": [{ name: "a" }],
+				"/b": [{ name: "b1" }, { name: "b2" }],
+				"/c": [{ name: "c1" }, { name: "c2" }, { name: "c3" }],
+			};
+			return lists(rows[scope.directory] ?? [], [])(method, path);
+		},
+	});
+	await plugin.ready();
+	assert.equal(plugin.pill("S1").label, "1 MCP");
+	plugin.setComposerDirectory("/b");
+	plugin.emitSessionChanged("S1");
+	await flush();
+	assert.equal(plugin.pill("S1").label, "2 MCP");
+	plugin.setSession({ id: "S2", serverId: "remote", directory: "/c" });
+	plugin.setComposerDirectory(null);
+	plugin.emitRoutedChanged("S2");
+	await flush();
+	assert.equal(plugin.pill("S2").label, "3 MCP");
+	assert.ok(plugin.calls.some((call) => call.options.server === "remote" && call.options.directory === "/c"));
+	plugin.setComposerDirectory("/d");
+	plugin.emitConnected();
+	await flush();
+	assert.equal(plugin.pill("S2").label, "0 MCP");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 4);
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 4);
+	assert.equal(plugin.dialogOpens, 0);
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+});
+
+test("MCP and credential events refresh once without OAuth POST or dialog open", async () => {
+	let mcps = [{ name: "gitlab-mcp", integrationID: "i1", status: { status: "needs_auth" } }];
+	let connections = [];
+	const integration = { ...oauthIntegration, connections };
+	const plugin = create({
+		handler: (method, path) => lists(mcps, [integration])(method, path),
+	});
+	await plugin.ready();
+	assert.equal(plugin.pill("S1").label, "1 MCP");
+	assert.ok(plugin.button("Auth"));
+	plugin.emitServerEvent("mcp.status.changed", { location: { directory: "/other" } });
+	await flush();
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 1);
+
+	mcps = [
+		{ name: "gitlab-mcp", integrationID: "i1", status: { status: "connected" } },
+		{ name: "other-mcp", status: { status: "connected" } },
+	];
+	connections = [{ type: "credential", method: "oauth", id: "cred1", label: "work" }];
+	integration.connections = connections;
+	plugin.emitServerEvent("mcp.status.changed", { location: { directory: "/work" } });
+	plugin.emitServerEvent("integration.connection.updated", { location: { directory: "/work" } });
+	plugin.emitServerEvent("credential.updated", { location: { directory: "/work" } });
+	plugin.emitServerEvent("credential.switched", { location: { directory: "/work" } });
+	await flush();
+
+	assert.equal(plugin.pill("S1").label, "2 MCP");
+	assert.ok(plugin.button("Unauth"));
+	assert.ok(plugin.button("Reauth"));
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 2);
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 2);
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+	assert.equal(plugin.dialogOpens, 0);
+	assert.equal(plugin.timers.size, 0);
+});
+
+test("an event during the initial read causes exactly one trailing refresh", async () => {
+	let releaseInitial;
+	let mcpReads = 0;
+	let mcps = [{ name: "one" }];
+	const plugin = create({
+		handler: (method, path) => {
+			if (method === "GET" && path === "/api/mcp") {
+				mcpReads++;
+				if (mcpReads === 1)
+					return new Promise((resolve) => { releaseInitial = resolve; });
+			}
+			return lists(mcps, [])(method, path);
+		},
+	});
+	await plugin.ready();
+	assert.equal(mcpReads, 1);
+	mcps = [{ name: "one" }, { name: "two" }];
+	plugin.emitServerEvent("mcp.status.changed");
+	await flush();
+	assert.equal(mcpReads, 1, "the in-flight read is not overlapped");
+	releaseInitial({ ok: true, status: 200, json: { data: [{ name: "one" }] } });
+	await flush();
+	assert.equal(plugin.pill("S1").label, "2 MCP");
+	assert.equal(mcpReads, 2, "one trailing read applies the event that arrived in flight");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 2);
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+	assert.equal(plugin.dialogOpens, 0);
+});
+
+test("ordinary pill redraws do not issue redundant list requests", async () => {
+	const plugin = create({ handler: lists([{ name: "one" }], []) });
+	await plugin.ready();
+	for (let index = 0; index < 5; index++) plugin.pill("S1");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 1);
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 1);
+	assert.equal(plugin.dialogOpens, 0);
+});
+
+test("locale catalogs keep the same keys", () => {
+	const ru = Object.keys(JSON.parse(readFileSync(join(pluginDir, "locales", "ru.json"), "utf8"))).sort();
+	const en = Object.keys(JSON.parse(readFileSync(join(pluginDir, "locales", "en.json"), "utf8"))).sort();
+	assert.deepEqual(ru, en);
 });
 
 test("falls back to the composer directory when the session has none", async () => {
