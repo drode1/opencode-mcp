@@ -85,7 +85,10 @@ function create(options = {}) {
 		},
 		System: {
 			Now: now,
-			OpenExternal: (url) => external.push(url),
+			OpenExternal: (url) => {
+				external.push(url);
+				if (options.openExternalThrows) throw options.openExternalThrows;
+			},
 			CopyText: (text) => copied.push(text),
 		},
 	};
@@ -264,10 +267,14 @@ test("an English catalog shows the same counter format", async () => {
 	assert.equal(english.texts().includes("The MCP has no integration link."), false);
 });
 
-test("Auth falls back to a browser attempt when the host command is unavailable", async () => {
+test("Auth starts OAuth for the selected MCP and opens the browser in one click", async () => {
 	const attemptURL =
 		"https://gitlab.example.com/oauth/authorize?client_id=abc&state=SECRET-STATE-777";
+	const commands = [];
+	const closes = [];
 	const plugin = create({
+		commands: { Run: (...args) => { commands.push(args); return true; } },
+		close: () => closes.push(true),
 		handler: (method, path, body) => {
 			if (method === "POST" && path === "/api/integration/i1/connect/oauth")
 				return {
@@ -314,11 +321,77 @@ test("Auth falls back to a browser attempt when the host command is unavailable"
 	const texts = plugin.texts();
 	assert.ok(texts.includes("Домен: gitlab.example.com"));
 	assert.ok(plugin.button("Открыть браузер"));
+	assert.deepEqual(plugin.external, [attemptURL], "the first click opens the selected MCP's OAuth URL");
+	assert.deepEqual(commands, [], "the generic MCP picker is not opened");
+	assert.deepEqual(closes, [], "the dialog remains available for OAuth completion");
 	plugin.button("Открыть браузер").onPress();
-	assert.deepEqual(plugin.external, [attemptURL]);
+	assert.deepEqual(plugin.external, [attemptURL, attemptURL], "the browser button retries the open");
 	assert.equal(plugin.copied.length, 0, "the link is never copied automatically");
 	assert.ok(!texts.join(" ").includes("SECRET-STATE-777"));
 	assert.equal(plugin.logs.length, 0);
+});
+
+test("Auth does not start OAuth if the selected MCP changed before the click", async () => {
+	let mcpReads = 0;
+	const plugin = create({
+		handler: (method, path) => {
+			if (method === "GET" && path === "/api/mcp") {
+				mcpReads++;
+				return {
+					ok: true,
+					status: 200,
+					json: {
+						data: [{
+							name: "gitlab-mcp",
+							status: { status: "needs_auth" },
+							integrationID: mcpReads === 1 ? "i1" : "i2",
+						}],
+					},
+				};
+			}
+			if (method === "GET" && path === "/api/integration")
+				return { ok: true, status: 200, json: { data: [oauthIntegration] } };
+			return { ok: false, status: 404, text: "" };
+		},
+	});
+	await plugin.ready();
+	await plugin.button("Auth").onPress();
+	await flush();
+	assert.equal(mcpReads, 2, "the selected MCP is reread before OAuth starts");
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+	assert.ok(plugin.texts().some((text) => text.includes("Список изменился")));
+});
+
+test("manual browser and copy controls remain when automatic browser opening fails", async () => {
+	const plugin = create({
+		openExternalThrows: new Error("SECRET-OPEN-ERROR"),
+		handler: (method, path) => {
+			if (method === "POST" && path === "/api/integration/i1/connect/oauth")
+				return {
+					ok: true,
+					status: 200,
+					json: {
+						data: {
+							attemptID: "att-open-error",
+							url: "https://gitlab.example.com/start?state=SECRET-STATE",
+							mode: "auto",
+						},
+					},
+				};
+			return lists(
+				[{ name: "gitlab-mcp", integrationID: "i1", status: { status: "needs_auth" } }],
+				[oauthIntegration],
+			)(method, path);
+		},
+	});
+	await plugin.ready();
+	await plugin.button("Auth").onPress();
+	await flush();
+	assert.ok(plugin.button("Открыть браузер"));
+	assert.ok(plugin.button("Копировать ссылку"));
+	assert.equal(plugin.logs.length, 0);
+	assert.ok(!plugin.texts().join(" ").includes("SECRET-OPEN-ERROR"));
+	assert.ok(!plugin.texts().join(" ").includes("SECRET-STATE"));
 });
 
 test("pasting a redirect URL completes the attempt without leaking the code", async () => {
@@ -723,33 +796,59 @@ test("errors with saved credentials offer Auth and expose only a safe reason", a
 	}
 });
 
-test("Auth hands off to the native MCP picker without starting another OAuth attempt", async () => {
+test("Auth starts a direct selected-MCP attempt even when the host picker is available", async () => {
 	for (const status of ["needs_auth", "failed"]) {
-		const events = [];
+		const commands = [];
+		const attemptURL = `https://auth.example.com/${status}`;
 		const plugin = create({
-			commands: { Run: (...args) => { events.push(args); return true; } },
-			close: () => events.push("closed"),
-			handler: lists([{ name: "mm-mcp", integrationID: "i1", status: { status } }], [oauthIntegration]),
+			commands: { Run: (...args) => { commands.push(args); return true; } },
+			handler: (method, path, body) => {
+				if (method === "POST" && path === "/api/integration/i1/connect/oauth")
+					return {
+						ok: true,
+						status: 200,
+						json: { data: { attemptID: `att-${status}`, url: attemptURL, mode: "auto" } },
+					};
+				return lists(
+					[{ name: "mm-mcp", integrationID: "i1", status: { status } }],
+					[oauthIntegration],
+				)(method, path, body);
+			},
 		});
 		await plugin.ready();
 		await plugin.button("Auth").onPress();
-		assert.deepEqual(events, [["mcp.toggle"], "closed"]);
-		assert.ok(plugin.calls.every(call => call.method === "GET"));
-		assert.equal(plugin.timers.size, 0);
-		assert.deepEqual(plugin.external, []);
+		assert.deepEqual(commands, []);
+		assert.equal(
+			plugin.calls.filter((call) => call.method === "POST").length,
+			1,
+		);
+		assert.deepEqual(plugin.external, [attemptURL]);
 	}
 });
 
 test("Reauth stays on the selected credential even when the host picker is available", async () => {
 	const commands = [];
 	const connections = [{ id: "saved", type: "credential", method: "oauth", label: "work" }];
+	const attemptURL = "https://auth.example.com/reauth";
 	const plugin = create({
 		commands: { Run: id => { commands.push(id); return true; } },
-		handler: lists([{ name: "mm-mcp", integrationID: "i1", status: { status: "connected" } }], [{ ...oauthIntegration, connections }]),
+		handler: (method, path, body) => {
+			if (method === "POST" && path === "/api/integration/i1/connect/oauth")
+				return {
+					ok: true,
+					status: 200,
+					json: { data: { attemptID: "att-reauth", url: attemptURL, mode: "auto" } },
+				};
+			return lists(
+				[{ name: "mm-mcp", integrationID: "i1", status: { status: "connected" } }],
+				[{ ...oauthIntegration, connections }],
+			)(method, path, body);
+		},
 	});
 	await plugin.ready();
 	await plugin.button("Reauth").onPress();
 	assert.deepEqual(commands, []);
 	assert.equal(plugin.calls.find(call => call.method === "POST").body.label, "work");
 	assert.ok(!plugin.calls.some(call => call.method === "DELETE"));
+	assert.deepEqual(plugin.external, [attemptURL]);
 });

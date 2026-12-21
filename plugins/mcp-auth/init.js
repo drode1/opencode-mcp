@@ -226,22 +226,17 @@ module.exports = plugin.defineWindow((ctx) => {
 		return data && typeof data.status === "string" ? data.status : null;
 	}
 
+	function openBrowser(attempt) {
+		try {
+			system.OpenExternal(attempt.url);
+		} catch {
+			// The attempt remains available for a manual retry.
+		}
+	}
+
 	async function startAuth(session, row) {
 		const key = scopeKey(session);
 		if (attempts.has(key)) return;
-		// Rune exposes the MCP picker, but not a per-server Sign in command.
-		if (row.action === "auth") {
-			let opened = false;
-			try {
-				opened = ctx.GetService("Commands").Run("mcp.toggle");
-			} catch {
-				// Older hosts may not expose the command to user plugins.
-			}
-			if (opened) {
-				dialogs.Close();
-				return;
-			}
-		}
 		stateFor(session).notice = null;
 		const attempt = {
 			session,
@@ -260,8 +255,28 @@ module.exports = plugin.defineWindow((ctx) => {
 		};
 		attempts.set(key, attempt);
 		dialog.Refresh();
-		const body = { methodID: row.methodID };
-		if (row.label) body.label = row.label;
+		const rows = await refreshLists(session);
+		if (attempts.get(key) !== attempt) return;
+		const current = rows?.find(
+			(candidate) =>
+				candidate.integrationID === row.integrationID &&
+				candidate.name === row.name,
+		);
+		if (
+			!current ||
+			current.action !== row.action ||
+			current.methodID !== row.methodID
+		) {
+			attempts.delete(key);
+			notify(session, rows ? "changed" : "startFailed");
+			dialog.Refresh();
+			return;
+		}
+		attempt.integrationID = current.integrationID;
+		attempt.methodID = current.methodID;
+		attempt.label = current.label;
+		const body = { methodID: current.methodID };
+		if (current.label) body.label = current.label;
 		const response = await request(
 			session,
 			"POST",
@@ -296,6 +311,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		attempt.mode = mode;
 		attempt.paste = data.paste === true;
 		attempt.status = "pending";
+		openBrowser(attempt);
 		dialog.Refresh();
 		if (mode === "auto") schedule(key, session, attempt);
 	}
@@ -548,7 +564,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			button({
 				text: tr("openBrowser"),
 				disabled: !attempt.url,
-				onPress: view.Handler(() => system.OpenExternal(attempt.url)),
+				onPress: view.Handler(() => openBrowser(attempt)),
 			}),
 			button({
 				text: tr("copyLink"),
