@@ -13,11 +13,11 @@ The plugin uses only the public Rune API and the server HTTP API. It has no RPC 
 
 ## What it does
 
-- The badge above the composer shows `<N> mcp's` for the current Location, and `? mcp's` before the first answer or on error.
-- A click opens a window: MCP name, transport status, `Auth` before sign-in, `Unauth` and `Reauth` after it, and a `Refresh` button.
+- The badge above the composer shows `<N> MCP` for the current Location, and `? MCP` before the first answer or on error.
+- Hover over the status icon or focus it with Tab for details. Signed-in servers offer `Unauth` and `Reauth`. Before sign-in or on error, use `Auth`. Use `Refresh` to reload the list.
 - Sign-in calls `POST /api/integration/{id}/connect/oauth`, shows the target domain and an `Open browser` button. In `auto` mode the status is polled every 500 ms; in `paste` mode you can paste the redirect URL into a hidden field.
 - Sign-out deletes the only OAuth credential of that integration after you confirm.
-- The button is disabled, with the reason, when an MCP has no unambiguous OAuth link: no `integrationID`, an integration shared by several MCPs, several methods or accounts, a non-OAuth method, a required form, a disabled MCP or incomplete integration data.
+- Only the server name appears when an MCP has no unambiguous OAuth link: no `integrationID`, an integration shared by several MCPs, several methods or accounts, a non-OAuth method, a required form, a disabled MCP or incomplete integration data.
 
 ## Install
 

@@ -9,6 +9,8 @@ const pluginDir = join(root, "plugins", "mcp-auth");
 const source = readFileSync(join(pluginDir, "init.js"), "utf8");
 
 const ui = {
+	iconButton: (props) => ({kind:"iconButton",props}),
+	icon: (name, props) => ({ kind: "icon", name, props }),
 	col: (props, children) => ({ kind: "col", props, children }),
 	row: (props, children) => ({ kind: "row", props, children }),
 	text: (content, props) => ({ kind: "text", content, props }),
@@ -192,12 +194,12 @@ const oauthIntegration = {
 
 test("pill counts every MCP of the location and shows a question mark before the answer", async () => {
 	const loading = create({ handler: () => new Promise(() => {}) });
-	assert.equal(loading.pill("S1").label, "? mcp's");
-	assert.equal(loading.pill("missing").label, "? mcp's");
+	assert.equal(loading.pill("S1").label, "? MCP");
+	assert.equal(loading.pill("missing").label, "? MCP");
 
 	const empty = create({ handler: lists([], []) });
 	await empty.ready();
-	assert.equal(empty.pill("S1").label, "0 mcp's");
+	assert.equal(empty.pill("S1").label, "0 MCP");
 	assert.ok(empty.texts().includes("В этом каталоге нет MCP: /work"));
 	assert.ok(empty.button("Обновить"));
 
@@ -212,13 +214,13 @@ test("pill counts every MCP of the location and shows a question mark before the
 		),
 	});
 	await three.ready();
-	assert.equal(three.pill("S1").label, "3 mcp's");
+	assert.equal(three.pill("S1").label, "3 MCP");
 
 	const broken = create({
 		handler: () => ({ ok: false, status: 503, text: "" }),
 	});
 	await broken.ready();
-	assert.equal(broken.pill("S1").label, "? mcp's");
+	assert.equal(broken.pill("S1").label, "? MCP");
 	assert.ok(broken.texts().includes("Не удалось прочитать список MCP. Нажмите «Обновить»."));
 });
 
@@ -242,11 +244,11 @@ test("switching the composer location reads the lists of the new location", asyn
 	};
 	const plugin = create(options);
 	await plugin.ready();
-	assert.equal(plugin.pill("S1").label, "1 mcp's");
+	assert.equal(plugin.pill("S1").label, "1 MCP");
 	options.composerDirectory = "/b";
-	assert.equal(plugin.pill("S1").label, "? mcp's");
+	assert.equal(plugin.pill("S1").label, "? MCP");
 	await flush();
-	assert.equal(plugin.pill("S1").label, "2 mcp's");
+	assert.equal(plugin.pill("S1").label, "2 MCP");
 	assert.ok(plugin.texts().includes("b2"));
 });
 
@@ -256,7 +258,7 @@ test("an English catalog shows the same counter format", async () => {
 		handler: lists([{ name: "a", status: { status: "connected" } }], []),
 	});
 	await english.ready();
-	assert.equal(english.pill("S1").label, "1 mcp's");
+	assert.equal(english.pill("S1").label, "1 MCP");
 	assert.ok(english.texts().includes("a"));
 	assert.equal(english.texts().includes("The MCP has no integration link."), false);
 });
@@ -436,6 +438,8 @@ test("a sole OAuth credential offers Unauth and deletes it after confirmation", 
 		},
 	});
 	await plugin.ready();
+	assert.ok(plugin.button("Reauth"));
+	assert.ok(plugin.render().some(n=>n.props?.help==="Авторизован"));
 	const unauth = plugin.button("Unauth");
 	assert.ok(unauth);
 	await unauth.onPress();
@@ -453,17 +457,18 @@ test("a sole OAuth credential offers Unauth and deletes it after confirmation", 
 	assert.ok(plugin.button("Auth"), "the row offers Auth after the logout");
 });
 
-test("a schema error keeps OAuth controls and reauth reuses the label without logging out", async () => {
+test("a schema error offers only Auth and reuses the label without logging out", async () => {
 	const mcp = { name: "demo", integrationID: "i1", status: { status: "schema_error" } };
 	const connections = [{ id: "old", type: "credential", method: "oauth", label: "work" }];
 	const plugin = create({ handler: lists([mcp], [{ ...oauthIntegration, connections }]) });
 	await plugin.ready();
-	assert.ok(plugin.button("Unauth"));
-	assert.equal(plugin.button("Auth"), undefined);
-	const reauth = plugin.button("Reauth");
-	assert.equal(reauth.size, "normal");
-	assert.equal(reauth.fill, "status-success");
-	await reauth.onPress();
+	assert.equal(plugin.button("Unauth"), undefined);
+	assert.equal(plugin.button("Reauth"), undefined);
+	assert.ok(plugin.render().some(n=>n.props?.focusable && n.props.help==="Ошибка схемы сервера"));
+	const auth = plugin.button("Auth");
+	assert.equal(auth.size, "normal");
+	assert.equal(auth.fill, "status-success");
+	await auth.onPress();
 	const post = plugin.calls.find((call) => call.method === "POST");
 	assert.equal(post.body.label, "work");
 	assert.equal(plugin.calls.some((call) => call.method === "DELETE"), false);
@@ -496,7 +501,7 @@ test("refresh shows loading, reports malformed lists and recovers on retry", asy
 	assert.equal(plugin.button("Auth").fill, "status-success");
 });
 
-test("an ambiguous integration link disables the action and shows the reason", async () => {
+test("non-actionable integrations show names alone", async () => {
 	const shared = create({
 		handler: lists(
 			[
@@ -507,7 +512,8 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await shared.ready();
-	assert.ok(shared.texts().includes("Интеграция общая для нескольких MCP."));
+	assert.deepEqual(shared.texts().slice(1), ["one","two"]);
+	assert.ok(shared.render().filter(n=>n.kind==="icon").length===1);
 	assert.equal(shared.button("Auth"), undefined);
 	assert.equal(shared.button("Unauth"), undefined);
 	assert.equal(
@@ -538,7 +544,8 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await manyAccounts.ready();
-	assert.ok(manyAccounts.texts().includes("У интеграции несколько аккаунтов."));
+	assert.deepEqual(manyAccounts.texts().slice(1), ["gitlab-mcp"]);
+	assert.ok(manyAccounts.render().filter(n=>n.kind==="icon").length===1);
 
 	const noOAuth = create({
 		handler: lists(
@@ -556,7 +563,8 @@ test("an ambiguous integration link disables the action and shows the reason", a
 		),
 	});
 	await noOAuth.ready();
-	assert.ok(noOAuth.texts().includes("У интеграции нет OAuth-метода."));
+	assert.deepEqual(noOAuth.texts().slice(1), ["plain"]);
+	assert.ok(noOAuth.render().filter(n=>n.kind==="icon").length===1);
 
 	const unlinked = create({
 		handler: lists([{ name: "context7", status: { status: "connected" } }], []),
@@ -695,4 +703,16 @@ test("does not repeat a title that only changes case", async () => {
 	const texts = plugin.texts();
 	assert.ok(texts.includes("context7"));
 	assert.equal(texts.some((text) => text.includes("·")), false);
+});
+
+test("errors with saved credentials offer Auth and expose only a safe reason", async () => {
+	for (const [status, message] of [["failed", "Срок действия токена истёк"], ["needs_auth", "Требуется авторизация"]]) {
+		const h=create({handler:lists([{name:"demo",integrationID:"i1",status:{status,error:status==="failed"?"token expired SECRET-123":undefined}}],
+			[{...oauthIntegration,connections:[{id:"old",type:"credential",method:"oauth"}]}])});
+		await h.ready();
+		assert.ok(h.button("Auth"));
+		assert.ok(!h.button("Reauth") && !h.button("Unauth"));
+		assert.ok(h.render().some(n=>n.props?.help===message && n.props.focusable));
+		assert.ok(!JSON.stringify(h.raw()).includes("SECRET-123"));
+	}
 });

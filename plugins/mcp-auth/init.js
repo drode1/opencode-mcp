@@ -120,7 +120,6 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 		return mcps.map((mcp) => {
 			const name = mcp && typeof mcp.name === "string" ? mcp.name : "";
-			const title = mcp && typeof mcp.title === "string" ? mcp.title : null;
 			const status =
 				mcp && mcp.status && typeof mcp.status.status === "string"
 					? mcp.status.status
@@ -129,7 +128,6 @@ module.exports = plugin.defineWindow((ctx) => {
 				mcp && typeof mcp.integrationID === "string" ? mcp.integrationID : null;
 			const row = {
 				name,
-				title,
 				status,
 				integrationID,
 				methodID: null,
@@ -139,24 +137,18 @@ module.exports = plugin.defineWindow((ctx) => {
 				reason: null,
 			};
 			if (!integrationID || !byId.has(integrationID))
-				return { ...row, reason: "reasonNoIntegration" };
+				return row;
 			if ((perIntegration.get(integrationID) || 0) > 1)
-				return { ...row, reason: "reasonShared" };
+				return row;
 			const integration = byId.get(integrationID);
 			const methods = Array.isArray(integration.methods) ? integration.methods : [];
 			const oauth = methods.filter((method) => method && method.type === "oauth");
-			if (oauth.length === 0) return { ...row, reason: "reasonNoOAuth" };
-			if (methods.length > 1)
-				return {
-					...row,
-					reason:
-						oauth.length > 1 ? "reasonManyMethods" : "reasonOtherMethods",
-				};
+			if (oauth.length !== 1 || methods.length !== 1) return row;
 			const method = oauth[0];
 			const methodID = typeof method.id === "string" && method.id ? method.id : null;
-			if (!methodID) return { ...row, reason: "reasonUnsupported" };
-			if (method.form) return { ...row, reason: "reasonForm" };
-			if (!Array.isArray(integration.connections)) return { ...row, reason: "reasonUnsupported" };
+			if (!methodID) return row;
+			if (method.form) return row;
+			if (!Array.isArray(integration.connections)) return row;
 			const connections = integration.connections;
 			const credentials = connections.filter(
 				(connection) =>
@@ -165,20 +157,25 @@ module.exports = plugin.defineWindow((ctx) => {
 					connection.method === "oauth",
 			);
 			if (credentials.length > 1)
-				return { ...row, reason: "reasonManyAccounts" };
+				return row;
 			if (connections.length > credentials.length)
-				return { ...row, reason: "reasonUnsupported" };
-			if (status === "disabled") return { ...row, reason: "reasonDisabled" };
+				return row;
+			if (status === "disabled") return row;
 			if (!KNOWN_STATUSES.has(status)) row.reason = "reasonUnknown";
-			if (status === "failed") row.reason = "reasonFailed";
+			if (status === "failed") row.reason = failureReason(mcp.status);
+			if (status === "schema_error") row.reason = "schema";
+			if (status === "needs_auth" && (mcp.status.error || mcp.status.message)) {
+				const reason = failureReason(mcp.status);
+				if (reason !== "reasonFailed") row.reason = reason;
+			}
 			const credential = credentials[0];
 			if (credential && typeof credential.id !== "string")
-				return { ...row, reason: "reasonUnsupported" };
+				return row;
 			if (credential) {
 				return {
 					...row,
 					methodID,
-					action: "unauth",
+					action: status === "connected" ? "unauth" : "auth",
 					label: credential.label ?? null,
 					credentialID: credential.id,
 				};
@@ -465,24 +462,21 @@ module.exports = plugin.defineWindow((ctx) => {
 		id: "servers",
 		show: ({ sessionId }) => {
 			const session = sessions.Get(sessionId);
-			if (!session) return { label: tr("pill", { count: "?" }), title: tr("title") };
+			if (!session) return { icon: "mcp", label: tr("pill", { count: "?" }), title: tr("title") };
 			const state = stateFor(session);
 			const count = state.rows ? state.rows.length : "?";
-			return { label: tr("pill", { count }), title: tr("title") };
+			return { icon: "mcp", label: tr("pill", { count }), title: tr("title") };
 		},
 		run: ({ sessionId }) => open(sessionId),
 	});
 
-	function rowNode(view, session, row) {
-		const repeat =
-			row.title && row.title.toLowerCase() === row.name.toLowerCase();
-		const name = row.title && !repeat ? row.name + " · " + row.title : row.name;
-		const details = [ui.text(name, { size: 14.52, weight: "semibold" })];
-		if (row.reason && row.reason !== "reasonNoIntegration")
-			details.push(ui.text(tr(row.reason), { size: 12 }));
+	function rowNode(view, session, row, index) {
 		const controls = [];
 		const attempt = attempts.get(scopeKey(session));
-		if (row.action === "unauth")
+		const ready = row.action === "unauth";
+		const error = row.reason;
+		const hint = tr(error ? row.reason : ready ? "authorized" : "required");
+		if (ready)
 			controls.push(button({
 				text: tr("unauth"),
 				variant: "danger",
@@ -491,20 +485,38 @@ module.exports = plugin.defineWindow((ctx) => {
 			}));
 		if (row.action)
 			controls.push(button({
-				text: tr(row.action === "unauth" ? "reauth" : "auth"),
+				text: tr(ready ? "reauth" : "auth"),
 				variant: "submit",
 				fill: "status-success",
 				loading: !!attempt && attempt.integrationID === row.integrationID,
 				disabled: !!attempt,
 				onPress: view.Handler(() => startAuth(session, row)),
 			}));
-		return ui.row({ w: "full", gap: 8, align: "center", shrink: false }, [
-			ui.col({ gap: 2, shrink: true, minW: 0 }, details),
+		return ui.row({
+			w: "full", gap: 6, align: "center", shrink: false, px: 10, py: 7,
+			radius: 8, border: "border-weak", fill: index % 2 ? "surface-2" : "surface-1",
+		}, [
+			ui.text(row.name, { size: 14, color: "text-strong", wrap: true, shrink: true, minW: 0 }),
+			row.action && ui.row({ focusable: true, label: hint, help: hint, shrink: false }, [
+				ui.icon(error ? "circle-x" : ready ? "circle-check" : "circle-exclamation", {
+					size: 16, color: error ? "status-danger" : ready ? "status-success" : "status-warning",
+				}),
+			]),
 			ui.spacer(),
 			...controls,
 		]);
 	}
 
+	function failureReason(status) {
+		const detail = String(status.error?.message ?? status.error ?? status.message ?? "");
+		if (/expired|invalid_grant/i.test(detail)) return "expired";
+		if (/timeout|timed out/i.test(detail)) return "timeout";
+		if (/enotfound|eai_again/i.test(detail)) return "dns";
+		if (/401|unauthorized/i.test(detail)) return "unauthorized";
+		if (/403|forbidden/i.test(detail)) return "forbidden";
+		if (/certificate|tls/i.test(detail)) return "certificate";
+		return "reasonFailed";
+	}
 	function attemptNode(view, session, attempt) {
 		const nodes = [
 			ui.text(tr("attemptDomain", { domain: attempt.domain }), {
@@ -539,21 +551,32 @@ module.exports = plugin.defineWindow((ctx) => {
 				onPress: view.Handler(() => cancelAttempt(session)),
 			}),
 		);
-		nodes.push(ui.row({ gap: 8, align: "center", shrink: false }, controls));
+		nodes.push(ui.row({ gap: 8, align: "center", wrap: true, shrink: false }, controls));
 		return ui.col({ w: "full", gap: 6, shrink: false }, nodes);
+	}
+
+	function cancelAll() {
+		for (const [key, attempt] of [...attempts])
+			void stop(key, attempt.session, attempt, null);
 	}
 
 	const dialog = ctx.AddDialog({
 		id: "servers",
 		title: tr("title"),
 		size: "normal",
-		onDismiss: () => {
-			for (const [key, attempt] of [...attempts])
-				void stop(key, attempt.session, attempt, null);
-		},
+		onDismiss: cancelAll,
 		render: (view, props) => {
 			const session = sessions.Get(props?.data?.sessionId);
-			const header = ui.dialogHeader({ title: tr("title") });
+			const header = ui.row({ align: "center", gap: 8, px: 16, py: 12, shrink: false }, [
+				ui.icon("mcp", { size: 17, color: "icon-strong" }),
+				ui.text(tr("title"), { size: 16, weight: "regular", color: "text-strong", grow: 1, role: "heading" }),
+				ui.iconButton({ icon: "close", label: tr("close"), size: "small", variant: "ghost-muted",
+					onPress: view.Handler(() => {
+						cancelAll();
+						dialogs.Close();
+					}),
+				}),
+			]);
 			if (!session)
 				return ui.col({ w: "full", gap: 8, px: 16, py: 8 }, [
 					header,
@@ -582,7 +605,7 @@ module.exports = plugin.defineWindow((ctx) => {
 					),
 				);
 			if (state.rows)
-				for (const row of state.rows) body.push(rowNode(view, session, row));
+				state.rows.forEach((row, index) => body.push(rowNode(view, session, row, index)));
 			if (attempt) body.push(attemptNode(view, session, attempt));
 			const footer = ui.row(
 				{ justify: "end", shrink: false, gap: 8, px: 16, py: 8 },
