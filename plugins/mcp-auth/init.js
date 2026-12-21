@@ -229,6 +229,19 @@ module.exports = plugin.defineWindow((ctx) => {
 	async function startAuth(session, row) {
 		const key = scopeKey(session);
 		if (attempts.has(key)) return;
+		// Rune exposes the MCP picker, but not a per-server Sign in command.
+		if (row.action === "auth") {
+			let opened = false;
+			try {
+				opened = ctx.GetService("Commands").Run("mcp.toggle");
+			} catch {
+				// Older hosts may not expose the command to user plugins.
+			}
+			if (opened) {
+				dialogs.Close();
+				return;
+			}
+		}
 		stateFor(session).notice = null;
 		const attempt = {
 			session,

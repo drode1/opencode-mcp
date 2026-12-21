@@ -54,10 +54,11 @@ function create(options = {}) {
 	let pillSpec;
 	let dialogSpec;
 	const services = {
+		Commands: options.commands ?? { Run: () => false },
 		I18n: { T: (key) => catalog[key] ?? key },
 		Dialog: {
 			Open: () => {},
-			Close: () => {},
+			Close: options.close ?? (() => {}),
 			ConfirmAsync: async (spec) => {
 				prompts.push({ confirm: spec });
 				return confirm;
@@ -263,7 +264,7 @@ test("an English catalog shows the same counter format", async () => {
 	assert.equal(english.texts().includes("The MCP has no integration link."), false);
 });
 
-test("a single OAuth method with needs_auth offers Auth and starts the browser attempt", async () => {
+test("Auth falls back to a browser attempt when the host command is unavailable", async () => {
 	const attemptURL =
 		"https://gitlab.example.com/oauth/authorize?client_id=abc&state=SECRET-STATE-777";
 	const plugin = create({
@@ -720,4 +721,35 @@ test("errors with saved credentials offer Auth and expose only a safe reason", a
 		assert.ok(h.render().some(n=>n.props?.help===message && n.props.focusable));
 		assert.ok(!JSON.stringify(h.raw()).includes("SECRET-123"));
 	}
+});
+
+test("Auth hands off to the native MCP picker without starting another OAuth attempt", async () => {
+	for (const status of ["needs_auth", "failed"]) {
+		const events = [];
+		const plugin = create({
+			commands: { Run: (...args) => { events.push(args); return true; } },
+			close: () => events.push("closed"),
+			handler: lists([{ name: "mm-mcp", integrationID: "i1", status: { status } }], [oauthIntegration]),
+		});
+		await plugin.ready();
+		await plugin.button("Auth").onPress();
+		assert.deepEqual(events, [["mcp.toggle"], "closed"]);
+		assert.ok(plugin.calls.every(call => call.method === "GET"));
+		assert.equal(plugin.timers.size, 0);
+		assert.deepEqual(plugin.external, []);
+	}
+});
+
+test("Reauth stays on the selected credential even when the host picker is available", async () => {
+	const commands = [];
+	const connections = [{ id: "saved", type: "credential", method: "oauth", label: "work" }];
+	const plugin = create({
+		commands: { Run: id => { commands.push(id); return true; } },
+		handler: lists([{ name: "mm-mcp", integrationID: "i1", status: { status: "connected" } }], [{ ...oauthIntegration, connections }]),
+	});
+	await plugin.ready();
+	await plugin.button("Reauth").onPress();
+	assert.deepEqual(commands, []);
+	assert.equal(plugin.calls.find(call => call.method === "POST").body.label, "work");
+	assert.ok(!plugin.calls.some(call => call.method === "DELETE"));
 });
