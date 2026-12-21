@@ -462,10 +462,10 @@ module.exports = plugin.defineWindow((ctx) => {
 		id: "servers",
 		show: ({ sessionId }) => {
 			const session = sessions.Get(sessionId);
-			if (!session) return { icon: "mcp", label: tr("pill", { count: "?" }), title: tr("title") };
+			if (!session) return { icon: "mcp-plug", label: tr("pill", { count: "?" }), title: tr("title") };
 			const state = stateFor(session);
 			const count = state.rows ? state.rows.length : "?";
-			return { icon: "mcp", label: tr("pill", { count }), title: tr("title") };
+			return { icon: "mcp-plug", label: tr("pill", { count }), title: tr("title") };
 		},
 		run: ({ sessionId }) => open(sessionId),
 	});
@@ -484,22 +484,27 @@ module.exports = plugin.defineWindow((ctx) => {
 				onPress: view.Handler(() => signOut(session, row)),
 			}));
 		if (row.action)
-			controls.push(button({
-				text: tr(ready ? "reauth" : "auth"),
-				variant: "submit",
-				fill: "status-success",
-				loading: !!attempt && attempt.integrationID === row.integrationID,
-				disabled: !!attempt,
-				onPress: view.Handler(() => startAuth(session, row)),
-			}));
+			controls.push(ui.row({ radius: 7, fill: "accent-subtle", border: "border-weak" }, [
+				button({
+					text: tr(ready ? "reauth" : "auth"),
+					variant: "ghost",
+					loading: !!attempt && attempt.integrationID === row.integrationID,
+					disabled: !!attempt,
+					onPress: view.Handler(() => startAuth(session, row)),
+				}),
+			]));
 		return ui.row({
 			w: "full", gap: 6, align: "center", shrink: false, px: 10, py: 7,
 			radius: 8, border: "border-weak", fill: index % 2 ? "surface-2" : "surface-1",
 		}, [
 			ui.text(row.name, { size: 14, color: "text-strong", wrap: true, shrink: true, minW: 0 }),
-			row.action && ui.row({ focusable: true, label: hint, help: hint, shrink: false }, [
-				ui.icon(error ? "circle-x" : ready ? "circle-check" : "circle-exclamation", {
-					size: 16, color: error ? "status-danger" : ready ? "status-success" : "status-warning",
+			row.action && ui.row({
+				focusable: true, label: hint, help: hint, shrink: false,
+				w: 21, h: 21, radius: 6, align: "center", justify: "center",
+				fill: error ? "status-danger-bg" : ready ? "status-success-bg" : "status-warning-bg",
+			}, [
+				ui.icon(error ? "mcp-status-error" : ready ? "mcp-status-ready" : "mcp-status-out", {
+					size: 14, color: error ? "status-danger" : ready ? "status-success" : "status-warning",
 				}),
 			]),
 			ui.spacer(),
@@ -568,7 +573,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		render: (view, props) => {
 			const session = sessions.Get(props?.data?.sessionId);
 			const header = ui.row({ align: "center", gap: 8, px: 16, py: 12, shrink: false }, [
-				ui.icon("mcp", { size: 17, color: "icon-strong" }),
+				ui.icon("mcp-plug", { size: 17, color: "icon-strong" }),
 				ui.text(tr("title"), { size: 16, weight: "regular", color: "text-strong", grow: 1, role: "heading" }),
 				ui.iconButton({ icon: "close", label: tr("close"), size: "small", variant: "ghost-muted",
 					onPress: view.Handler(() => {

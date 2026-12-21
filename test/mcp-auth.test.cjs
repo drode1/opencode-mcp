@@ -438,7 +438,9 @@ test("a sole OAuth credential offers Unauth and deletes it after confirmation", 
 		},
 	});
 	await plugin.ready();
-	assert.ok(plugin.button("Reauth"));
+	assert.equal(plugin.button("Reauth").variant, "ghost");
+	assert.ok(plugin.render().some(n=>n.props?.fill==="accent-subtle"));
+	assert.ok(plugin.render().some(n=>n.name==="mcp-status-ready"));
 	assert.ok(plugin.render().some(n=>n.props?.help==="Авторизован"));
 	const unauth = plugin.button("Unauth");
 	assert.ok(unauth);
@@ -467,7 +469,7 @@ test("a schema error offers only Auth and reuses the label without logging out",
 	assert.ok(plugin.render().some(n=>n.props?.focusable && n.props.help==="Ошибка схемы сервера"));
 	const auth = plugin.button("Auth");
 	assert.equal(auth.size, "normal");
-	assert.equal(auth.fill, "status-success");
+	assert.equal(auth.variant, "ghost");
 	await auth.onPress();
 	const post = plugin.calls.find((call) => call.method === "POST");
 	assert.equal(post.body.label, "work");
@@ -498,7 +500,7 @@ test("refresh shows loading, reports malformed lists and recovers on retry", asy
 	phase = "ok";
 	await plugin.button("Обновить").onPress();
 	assert.ok(plugin.button("Auth"));
-	assert.equal(plugin.button("Auth").fill, "status-success");
+	assert.equal(plugin.button("Auth").variant, "ghost");
 });
 
 test("non-actionable integrations show names alone", async () => {
