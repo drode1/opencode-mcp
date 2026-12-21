@@ -243,7 +243,7 @@ const oauthIntegration = {
 	connections: [],
 };
 
-test("pill counts every MCP of the location and shows a question mark before the answer", async () => {
+test("pill counts only connected MCPs and distinguishes unknown, empty and error", async () => {
 	const loading = create({ handler: () => new Promise(() => {}) });
 	assert.equal(loading.pill("S1").label, "? MCP");
 	assert.equal(loading.pill("missing").label, "? MCP");
@@ -257,15 +257,19 @@ test("pill counts every MCP of the location and shows a question mark before the
 	const three = create({
 		handler: lists(
 			[
-				{ name: "a", status: { status: "connected" } },
-				{ name: "b", status: { status: "disabled" } },
-				{ name: "c", status: { status: "failed" } },
+				{ name: "connected", status: { status: "connected" } },
+				{ name: "disabled", status: { status: "disabled" } },
+				{ name: "failed", status: { status: "failed" } },
+				{ name: "pending", status: { status: "pending" } },
+				{ name: "needs-auth", status: { status: "needs_auth" } },
 			],
 			[],
 		),
 	});
 	await three.ready();
-	assert.equal(three.pill("S1").label, "3 MCP");
+	assert.equal(three.pill("S1").label, "1 MCP");
+	for (const name of ["connected", "disabled", "failed", "pending", "needs-auth"])
+		assert.ok(three.texts().includes(name), `${name} remains visible in the full list`);
 
 	const broken = create({
 		handler: () => ({ ok: false, status: 503, text: "" }),
@@ -280,7 +284,10 @@ test("the counter retries after startup failure when the server connects, withou
 	let connected = false;
 	const plugin = create({
 		handler: (method, path) => connected
-			? lists([{ name: "one" }, { name: "two" }], [])(method, path)
+			? lists([
+				{ name: "one", status: { status: "connected" } },
+				{ name: "two", status: { status: "connected" } },
+			], [])(method, path)
 			: { ok: false, status: 503, text: "" },
 	});
 	await plugin.ready();
@@ -297,7 +304,12 @@ test("the counter retries after startup failure when the server connects, withou
 });
 
 test("a late session route starts the counter without opening the dialog", async () => {
-	const plugin = create({ handler: lists([{ name: "one" }, { name: "two" }], []) });
+	const plugin = create({
+		handler: lists([
+			{ name: "one", status: { status: "connected" } },
+			{ name: "two", status: { status: "connected" } },
+		], []),
+	});
 	assert.equal(plugin.pill("late-session").label, "? MCP");
 	plugin.setSession({ id: "late-session", serverId: "local", directory: "/work" });
 	plugin.emitRoutedChanged("late-session");
@@ -315,9 +327,16 @@ test("session and project changes refresh the new scope without opening the dial
 		composerDirectory: "/a",
 		handler: (method, path, body, scope) => {
 			const rows = {
-				"/a": [{ name: "a" }],
-				"/b": [{ name: "b1" }, { name: "b2" }],
-				"/c": [{ name: "c1" }, { name: "c2" }, { name: "c3" }],
+				"/a": [{ name: "a", status: { status: "connected" } }],
+				"/b": [
+					{ name: "b1", status: { status: "connected" } },
+					{ name: "b2", status: { status: "connected" } },
+				],
+				"/c": [
+					{ name: "c1", status: { status: "connected" } },
+					{ name: "c2", status: { status: "connected" } },
+					{ name: "c3", status: { status: "connected" } },
+				],
 			};
 			return lists(rows[scope.directory] ?? [], [])(method, path);
 		},
@@ -352,7 +371,7 @@ test("MCP and credential events refresh once without OAuth POST or dialog open",
 		handler: (method, path) => lists(mcps, [integration])(method, path),
 	});
 	await plugin.ready();
-	assert.equal(plugin.pill("S1").label, "1 MCP");
+	assert.equal(plugin.pill("S1").label, "0 MCP");
 	assert.ok(plugin.button("Auth"));
 	plugin.emitServerEvent("mcp.status.changed", { location: { directory: "/other" } });
 	await flush();
@@ -383,7 +402,7 @@ test("MCP and credential events refresh once without OAuth POST or dialog open",
 test("an event during the initial read causes exactly one trailing refresh", async () => {
 	let releaseInitial;
 	let mcpReads = 0;
-	let mcps = [{ name: "one" }];
+	let mcps = [{ name: "one", status: { status: "connected" } }];
 	const plugin = create({
 		handler: (method, path) => {
 			if (method === "GET" && path === "/api/mcp") {
@@ -396,16 +415,129 @@ test("an event during the initial read causes exactly one trailing refresh", asy
 	});
 	await plugin.ready();
 	assert.equal(mcpReads, 1);
-	mcps = [{ name: "one" }, { name: "two" }];
+	mcps = [
+		{ name: "one", status: { status: "connected" } },
+		{ name: "two", status: { status: "connected" } },
+	];
 	plugin.emitServerEvent("mcp.status.changed");
 	await flush();
 	assert.equal(mcpReads, 1, "the in-flight read is not overlapped");
-	releaseInitial({ ok: true, status: 200, json: { data: [{ name: "one" }] } });
+	releaseInitial({
+		ok: true,
+		status: 200,
+		json: { data: [{ name: "one", status: { status: "connected" } }] },
+	});
 	await flush();
 	assert.equal(plugin.pill("S1").label, "2 MCP");
 	assert.equal(mcpReads, 2, "one trailing read applies the event that arrived in flight");
 	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 2);
 	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+	assert.equal(plugin.dialogOpens, 0);
+});
+
+test("Auth waits for the final in-flight refresh and does not start OAuth for a vanished MCP", async () => {
+	let releaseBackground;
+	let mcpReads = 0;
+	let currentRows = [{
+		name: "gitlab-mcp",
+		integrationID: "i1",
+		status: { status: "needs_auth" },
+	}];
+	const plugin = create({
+		handler: (method, path) => {
+			if (method === "GET" && path === "/api/mcp") {
+				mcpReads++;
+				if (mcpReads === 2)
+					return new Promise((resolve) => { releaseBackground = resolve; });
+				return { ok: true, status: 200, json: { data: currentRows } };
+			}
+			if (method === "GET" && path === "/api/integration")
+				return { ok: true, status: 200, json: { data: [oauthIntegration] } };
+			return { ok: false, status: 404, text: "" };
+		},
+	});
+	await plugin.ready();
+	assert.ok(plugin.button("Auth"));
+	plugin.emitServerEvent("mcp.status.changed", { location: { directory: "/work" } });
+	await flush();
+	assert.equal(mcpReads, 2);
+	currentRows = [];
+	const authPress = plugin.button("Auth").onPress();
+	await flush();
+	releaseBackground({ ok: true, status: 200, json: { data: [{
+		name: "gitlab-mcp",
+		integrationID: "i1",
+		status: { status: "needs_auth" },
+	}] } });
+	await authPress;
+	await flush();
+	assert.equal(mcpReads, 3, "Auth waits for exactly one trailing list read");
+	assert.equal(plugin.calls.some((call) => call.method === "POST"), false);
+	assert.equal(plugin.dialogOpens, 0);
+	assert.equal(plugin.pill("S1").label, "0 MCP");
+});
+
+test("routing between sessions in the same Location refreshes the count without opening the dialog", async () => {
+	let rows = [{ name: "one", status: { status: "connected" } }];
+	const plugin = create({
+		session: { id: "S1", serverId: "local", directory: "/work" },
+		handler: (method, path) => lists(rows, [])(method, path),
+	});
+	await plugin.ready();
+	assert.equal(plugin.pill("S1").label, "1 MCP");
+	rows = [
+		{ name: "one", status: { status: "connected" } },
+		{ name: "two", status: { status: "connected" } },
+		{ name: "three", status: { status: "connected" } },
+	];
+	plugin.setSession({ id: "S2", serverId: "local", directory: "/work" });
+	assert.equal(plugin.pill("S2").label, "1 MCP", "pre-render still has the cached count");
+	plugin.emitRoutedChanged("S2");
+	await flush();
+	assert.equal(plugin.pill("S2").label, "3 MCP");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/mcp").length, 2);
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 2);
+	assert.equal(plugin.dialogOpens, 0);
+});
+
+test("a same-Location route during a GET queues one trailing refresh", async () => {
+	let releaseBackground;
+	let mcpReads = 0;
+	let rows = [{ name: "one", status: { status: "connected" } }];
+	const plugin = create({
+		session: { id: "S1", serverId: "local", directory: "/work" },
+		handler: (method, path) => {
+			if (method === "GET" && path === "/api/mcp") {
+				mcpReads++;
+				if (mcpReads === 2)
+					return new Promise((resolve) => { releaseBackground = resolve; });
+			}
+			return lists(rows, [])(method, path);
+		},
+	});
+	await plugin.ready();
+	plugin.emitServerEvent("mcp.status.changed");
+	await flush();
+	assert.equal(mcpReads, 2);
+	rows = [
+		{ name: "one", status: { status: "connected" } },
+		{ name: "two", status: { status: "connected" } },
+		{ name: "three", status: { status: "connected" } },
+	];
+	plugin.setSession({ id: "S2", serverId: "local", directory: "/work" });
+	plugin.pill("S2");
+	plugin.emitRoutedChanged("S2");
+	await flush();
+	assert.equal(mcpReads, 2, "route change does not overlap the background GET");
+	releaseBackground({
+		ok: true,
+		status: 200,
+		json: { data: [{ name: "one", status: { status: "connected" } }] },
+	});
+	await flush();
+	assert.equal(plugin.pill("S2").label, "3 MCP");
+	assert.equal(mcpReads, 3, "route change causes exactly one trailing GET");
+	assert.equal(plugin.calls.filter((call) => call.path === "/api/integration").length, 3);
 	assert.equal(plugin.dialogOpens, 0);
 });
 
@@ -440,7 +572,12 @@ test("switching the composer location reads the lists of the new location", asyn
 	const options = {
 		composerDirectory: "/a",
 		handler: (method, path, body, scope) =>
-			lists(scope.directory === "/a" ? [{ name: "a" }] : [{ name: "b1" }, { name: "b2" }], [])(method, path),
+			lists(scope.directory === "/a"
+				? [{ name: "a", status: { status: "connected" } }]
+				: [
+					{ name: "b1", status: { status: "connected" } },
+					{ name: "b2", status: { status: "connected" } },
+				], [])(method, path),
 	};
 	const plugin = create(options);
 	await plugin.ready();

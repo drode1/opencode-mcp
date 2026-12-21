@@ -13,7 +13,8 @@ The plugin uses only the public Rune API and the server HTTP API. It has no RPC 
 
 ## What it does
 
-- The badge above the composer shows `<N> MCP` for the current Location, `? MCP` before the first answer or when the session is unavailable, and `! MCP` when the list cannot be read. An empty list is `0 MCP`.
+- The badge above the composer shows the number of MCPs with `connected` status in the current Location. It shows `0 MCP` when none are connected, even if the list has other entries, `? MCP` before an answer or when the session is unavailable, and `! MCP` when the list cannot be read.
+- The window still lists every MCP, including `disabled`, `failed`, `pending` and `needs_auth` entries.
 - The count loads at startup and updates on session or Location changes and MCP, integration or credential events. These background refreshes do not open the window or start OAuth.
 - Hover over the status icon or focus it with Tab for details. Signed-in servers offer `Unauth` and `Reauth`. Before sign-in or on error, use `Auth`. Use `Refresh` to reload the list.
 - `Auth` and `Reauth` start OAuth for the selected MCP through `POST /api/integration/{id}/connect/oauth`, then open the validated HTTPS authorization URL. The dialog keeps `Open browser` and `Copy link` as manual fallbacks. In `auto` mode the status is polled every 500 ms; in `paste` mode you can paste the redirect URL into a hidden field.
@@ -37,7 +38,7 @@ No dependencies, no build.
    cp -R opencode-mcp/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
    ```
 
-3. Enable `MCP Auth` in Rune and open a chat. The number on the badge should match `opencode-cli mcp list` in the same Location.
+3. Enable `MCP Auth` in Rune and open a chat. The badge count should match the entries with `connected` status in `opencode-cli mcp list` for the same Location.
 
 One-off check without installing, from the repository root:
 

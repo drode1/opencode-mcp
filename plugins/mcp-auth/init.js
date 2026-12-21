@@ -16,6 +16,8 @@ module.exports = plugin.defineWindow((ctx) => {
 	const attempts = new Map();
 	let activeSessionId = null;
 	let activeScopeKey = null;
+	let lastRoutedSessionId = null;
+	let lastRoutedScopeKey = null;
 	let counterRefreshQueued = false;
 
 	function tr(key, args) {
@@ -86,7 +88,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			return state.pending;
 		}
 		state.loading = true;
-		state.pending = readRows(session, state.scope).then((rows) => {
+		const pending = readRows(session, state.scope).then((rows) => {
 			state.rows = rows;
 			state.error = false;
 			return rows;
@@ -94,7 +96,8 @@ module.exports = plugin.defineWindow((ctx) => {
 			state.rows = null;
 			state.error = true;
 			return null;
-		}).finally(() => {
+		});
+		state.pending = pending.then((rows) => {
 			state.loading = false;
 			if (state.refreshAgain) {
 				state.refreshAgain = false;
@@ -102,6 +105,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			}
 			pill.Refresh();
 			dialog.Refresh();
+			return rows;
 		});
 		return state.pending;
 	}
@@ -507,12 +511,16 @@ module.exports = plugin.defineWindow((ctx) => {
 		id: "servers",
 		show: ({ sessionId }) => {
 			activeSessionId = sessionId ?? null;
+			if (lastRoutedSessionId === null && activeSessionId !== null)
+				lastRoutedSessionId = activeSessionId;
 			const session = sessions.Get(sessionId);
 			if (!session) {
 				activeScopeKey = null;
 				return { icon: "mcp-plug", label: tr("pill", { count: "?" }), title: tr("title") };
 			}
 			const key = scopeKey(session);
+			if (lastRoutedScopeKey === null) lastRoutedScopeKey = key;
+			if (activeSessionId === lastRoutedSessionId) lastRoutedScopeKey = key;
 			const scopeChanged = activeScopeKey !== null && activeScopeKey !== key;
 			activeScopeKey = key;
 			const state = ensureState(session);
@@ -522,7 +530,11 @@ module.exports = plugin.defineWindow((ctx) => {
 			} else if (scopeChanged && !state.loading) {
 				void requestLists(session, state, true);
 			}
-			const count = state.error ? "!" : state.rows === null ? "?" : state.rows.length;
+			const count = state.error
+				? "!"
+				: state.rows === null
+					? "?"
+					: state.rows.filter((row) => row.status === "connected").length;
 			return {
 				icon: "mcp-plug",
 				label: tr("pill", { count }),
@@ -742,6 +754,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 		const state = ensureState(session);
 		activeScopeKey = state.key;
+		if (activeSessionId === lastRoutedSessionId) lastRoutedScopeKey = state.key;
 		state.started = true;
 		void requestLists(session, state, true);
 	}
@@ -777,13 +790,25 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	function onRoutedChanged(value) {
-		const routedSessionID = sessionIDFrom(value);
+		const routedSessionID = sessionIDFrom(value) ?? activeSessionId;
+		const sessionChanged =
+			routedSessionID !== null &&
+			lastRoutedSessionId !== null &&
+			routedSessionID !== lastRoutedSessionId;
+		const previousRoutedScopeKey = lastRoutedScopeKey;
 		if (routedSessionID) activeSessionId = routedSessionID;
+		if (routedSessionID) lastRoutedSessionId = routedSessionID;
 		redraw();
 		const session = sessions.Get(activeSessionId);
 		if (!session) return;
 		const state = ensureState(session);
-		if (state.error && !state.loading) queueCounterRefresh();
+		const currentScopeKey = scopeKey(session);
+		const sameLocation = previousRoutedScopeKey === currentScopeKey;
+		lastRoutedScopeKey = currentScopeKey;
+		if (sessionChanged && sameLocation) {
+			state.started = true;
+			void requestLists(session, state, true);
+		} else if (state.error && !state.loading) queueCounterRefresh();
 	}
 
 	sessions.Changed.Connect(onSessionChanged);
