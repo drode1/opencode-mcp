@@ -38,7 +38,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		`/api/integration/${server.EncodeUri(integrationID)}`;
 	const attemptPath = ({ integrationID, attemptID }) =>
 		`${integrationPath(integrationID)}/connect/oauth/${server.EncodeUri(attemptID)}`;
-	const button = (props) => ui.button({ size: "normal", ...props });
+	const button = (props) => ui.button({ size: "normal", h: 31, ...props });
 
 	async function request(session, method, path, body) {
 		try {
@@ -494,10 +494,10 @@ module.exports = plugin.defineWindow((ctx) => {
 				}),
 			]));
 		return ui.row({
-			w: "full", gap: 6, align: "center", shrink: false, px: 10, py: 7,
+			w: "full", gap: 7, align: "center", shrink: false, px: 9, py: 8,
 			radius: 8, border: "border-weak", fill: index % 2 ? "surface-2" : "surface-1",
 		}, [
-			ui.text(row.name, { size: 14, color: "text-strong", wrap: true, shrink: true, minW: 0 }),
+			ui.text(row.name, { size: 14, weight: "medium", color: "text-strong", wrap: true, shrink: true, minW: 0 }),
 			row.action && ui.row({
 				focusable: true, label: hint, help: hint, shrink: false,
 				w: 21, h: 21, radius: 6, align: "center", justify: "center",
@@ -569,13 +569,14 @@ module.exports = plugin.defineWindow((ctx) => {
 		id: "servers",
 		title: tr("title"),
 		size: "normal",
+		radius: 11,
 		onDismiss: cancelAll,
 		render: (view, props) => {
 			const session = sessions.Get(props?.data?.sessionId);
-			const header = ui.row({ align: "center", gap: 8, px: 16, py: 12, shrink: false }, [
+			const header = ui.row({ align: "center", gap: 7, px: 12, py: 10, shrink: false }, [
 				ui.icon("mcp-plug", { size: 17, color: "icon-strong" }),
-				ui.text(tr("title"), { size: 16, weight: "regular", color: "text-strong", grow: 1, role: "heading" }),
-				ui.iconButton({ icon: "close", label: tr("close"), size: "small", variant: "ghost-muted",
+				ui.text(tr("title"), { size: 17, weight: "semibold", color: "text-strong", grow: 1, role: "heading" }),
+				ui.iconButton({ icon: "close", label: tr("close"), size: "small", variant: "ghost", color: "icon-strong",
 					onPress: view.Handler(() => {
 						cancelAll();
 						dialogs.Close();
@@ -613,7 +614,7 @@ module.exports = plugin.defineWindow((ctx) => {
 				state.rows.forEach((row, index) => body.push(rowNode(view, session, row, index)));
 			if (attempt) body.push(attemptNode(view, session, attempt));
 			const footer = ui.row(
-				{ justify: "end", shrink: false, gap: 8, px: 16, py: 8 },
+				{ justify: "end", shrink: false, gap: 8, px: 12, py: 10 },
 				[
 					button({
 						text: tr("refresh"),
@@ -636,7 +637,7 @@ module.exports = plugin.defineWindow((ctx) => {
 						maxH: 360,
 						shrink: true,
 						minH: 0,
-						px: 16,
+						px: 12,
 						py: 8,
 						gap: 6,
 					},

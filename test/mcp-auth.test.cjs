@@ -439,6 +439,9 @@ test("a sole OAuth credential offers Unauth and deletes it after confirmation", 
 	});
 	await plugin.ready();
 	assert.equal(plugin.button("Reauth").variant, "ghost");
+	assert.equal(plugin.button("Reauth").h, 31);
+	assert.equal(plugin.dialogSpec().radius, 11);
+	assert.ok(plugin.render().some(n => n.props?.role === "heading" && n.props.weight === "semibold"));
 	assert.ok(plugin.render().some(n=>n.props?.fill==="accent-subtle"));
 	assert.ok(plugin.render().some(n=>n.name==="mcp-status-ready"));
 	assert.ok(plugin.render().some(n=>n.props?.help==="Авторизован"));
