@@ -82,7 +82,6 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	function requestLists(session, state, force = false) {
-		if (state.key !== scopeKey(session)) return Promise.resolve(null);
 		if (state.loading) {
 			if (force) state.refreshAgain = true;
 			return state.pending;
@@ -226,7 +225,11 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	async function discard(session, attempt) {
-		await request(session, "DELETE", attemptPath(attempt));
+		await request(session, "DELETE", attemptPath(attempt), undefined, attempt.scope);
+	}
+
+	function notifyAttempt(key, noticeKey) {
+		states.get(key).notice = noticeKey;
 	}
 
 	function schedule(key, session, attempt) {
@@ -239,7 +242,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	async function readStatus(session, attempt) {
 		if (!attempt.attemptID) return null;
-		const response = await request(session, "GET", attemptPath(attempt));
+		const response = await request(session, "GET", attemptPath(attempt), undefined, attempt.scope);
 		const data = response && response.ok ? response.json?.data : undefined;
 		return data && typeof data.status === "string" ? data.status : null;
 	}
@@ -253,10 +256,14 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	async function startAuth(session, row) {
-		const key = scopeKey(session);
+		const scope = scopeOf(session);
+		const key = JSON.stringify(scope);
 		if (attempts.has(key)) return;
-		stateFor(session).notice = null;
+		const state = stateFor(session);
+		state.notice = null;
 		const attempt = {
+			key,
+			scope,
 			session,
 			integrationID: row.integrationID,
 			methodID: row.methodID,
@@ -273,7 +280,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		};
 		attempts.set(key, attempt);
 		dialog.Refresh();
-		const rows = await refreshLists(session);
+		const rows = await requestLists(session, state, true);
 		if (attempts.get(key) !== attempt) return;
 		const current = rows?.find(
 			(candidate) =>
@@ -286,7 +293,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			current.methodID !== row.methodID
 		) {
 			attempts.delete(key);
-			notify(session, rows ? "changed" : "startFailed");
+			notifyAttempt(key, rows ? "changed" : "startFailed");
 			dialog.Refresh();
 			return;
 		}
@@ -300,11 +307,12 @@ module.exports = plugin.defineWindow((ctx) => {
 			"POST",
 			`${integrationPath(row.integrationID)}/connect/oauth`,
 			body,
+			scope,
 		);
 		if (attempts.get(key) !== attempt) {
 			const attemptID = response && response.ok ? response.json?.data?.attemptID : null;
 			if (attemptID)
-				await discard(session, { integrationID: row.integrationID, attemptID });
+				await discard(session, { scope, integrationID: row.integrationID, attemptID });
 			return;
 		}
 		const data = response && response.ok ? response.json?.data : undefined;
@@ -319,7 +327,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			!data.attemptID
 		) {
 			attempts.delete(key);
-			notify(session, "startFailed");
+			notifyAttempt(key, "startFailed");
 			dialog.Refresh();
 			return;
 		}
@@ -348,7 +356,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		attempt.inflight = true;
 		let again = false;
 		try {
-			const response = await request(session, "GET", attemptPath(attempt));
+			const response = await request(session, "GET", attemptPath(attempt), undefined, attempt.scope);
 			const data = response && response.ok ? response.json?.data : undefined;
 			if (!data) throw Error("attempt status unavailable");
 			if (data.paste === true) attempt.paste = true;
@@ -366,7 +374,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		} catch {
 			if (attempts.get(key) === attempt) {
 				attempts.delete(key);
-				notify(session, "pollFailed");
+				notifyAttempt(key, "pollFailed");
 			}
 		} finally {
 			attempt.inflight = false;
@@ -380,17 +388,17 @@ module.exports = plugin.defineWindow((ctx) => {
 		clearTimer(attempt);
 		if (attempts.get(key) === attempt) attempts.delete(key);
 		if (attempt.attemptID) await discard(session, attempt);
-		if (noticeKey) notify(session, noticeKey);
+		if (noticeKey) notifyAttempt(key, noticeKey);
 		dialog.Refresh();
 	}
 
 	async function finish(key, session, attempt) {
 		clearTimer(attempt);
 		attempt.status = "done";
-		await refreshLists(session);
+		await requestLists(session, states.get(key), true);
 		if (attempts.get(key) !== attempt) return;
 		attempts.delete(key);
-		notify(session, "attemptDone");
+		notifyAttempt(key, "attemptDone");
 		dialog.Refresh();
 	}
 
@@ -408,6 +416,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			"POST",
 			`${attemptPath(attempt)}/complete`,
 			{ code },
+			attempt.scope,
 		);
 		if (attempts.get(key) !== attempt) return;
 		if (!response || !response.ok) {
@@ -422,7 +431,7 @@ module.exports = plugin.defineWindow((ctx) => {
 				return;
 			}
 			attempt.status = "pending";
-			notify(session, "completeFailed");
+			notifyAttempt(key, "completeFailed");
 			dialog.Refresh();
 			if (attempt.mode === "auto") schedule(key, session, attempt);
 			return;
@@ -447,13 +456,12 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (value === null || value === undefined) return;
 		const code = String(value).trim();
 		if (!code) return;
-		await submit(scopeKey(session), session, attempt, code);
+		await submit(attempt.key, session, attempt, code);
 	}
 
-	function cancelAttempt(session) {
-		const key = scopeKey(session);
-		const attempt = attempts.get(key);
-		if (attempt) void stop(key, session, attempt, null);
+	function cancelAttempt(attempt) {
+		if (attempts.get(attempt.key) === attempt)
+			void stop(attempt.key, attempt.session, attempt, null);
 	}
 
 	async function signOut(session, row) {
@@ -627,7 +635,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		controls.push(
 			button({
 				text: tr("cancel"),
-				onPress: view.Handler(() => cancelAttempt(session)),
+				onPress: view.Handler(() => cancelAttempt(attempt)),
 			}),
 		);
 		nodes.push(ui.row({ gap: 8, align: "center", wrap: true, shrink: false }, controls));

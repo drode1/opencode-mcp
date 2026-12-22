@@ -1085,6 +1085,181 @@ test("the five minute limit stops polling and discards the attempt", async () =>
 	assert.equal(plugin.timers.size, 0);
 });
 
+function movable(options = {}) {
+	const server = { status: "pending", complete: true, attempts: 0, hold: null, listHold: null };
+	const rows = lists(
+		[{ name: "gitlab-mcp", status: { status: "needs_auth" }, integrationID: "i1" }],
+		[oauthIntegration],
+	);
+	const plugin = create({
+		composerDirectory: "/a",
+		prompt: "https://callback.example.com/?code=SECRET-CODE",
+		...options,
+		handler: (method, path) => {
+			if (method === "POST" && path.endsWith("/connect/oauth")) {
+				const attemptID = `att${++server.attempts}`;
+				const response = {
+					ok: true,
+					status: 200,
+					json: { data: { attemptID, url: "https://gitlab.example.com/oauth", mode: "auto", paste: true } },
+				};
+				return server.hold ? server.hold.then(() => response) : response;
+			}
+			if (method === "POST" && path.endsWith("/complete"))
+				return { ok: server.complete, status: server.complete ? 204 : 500, text: "" };
+			if (method === "DELETE") return { ok: true, status: 204, text: "" };
+			if (path.includes("/connect/oauth/"))
+				return { ok: true, status: 200, json: { data: { status: server.status } } };
+			if (path === "/api/mcp" && server.listHold)
+				return server.listHold.then(() => rows(method, path));
+			return rows(method, path);
+		},
+	});
+	const directories = (matches = () => true) =>
+		plugin.calls.filter(matches).map((call) => call.options.directory);
+	const attemptCalls = (method) =>
+		directories((call) => call.method === method && call.path.includes("/connect/oauth/"));
+	const press = async (label) => {
+		await plugin.button(label).onPress();
+		await flush();
+	};
+	const login = async () => {
+		await plugin.ready();
+		await press("Auth");
+	};
+	return { plugin, server, directories, attemptCalls, press, login };
+}
+
+test("polling keeps the starting scope after the location changes", async () => {
+	const { plugin, server, directories, attemptCalls, login } = movable();
+	await login();
+	plugin.setComposerDirectory("/b");
+	await plugin.fire();
+	assert.deepEqual(attemptCalls("GET"), ["/a"]);
+	const before = plugin.calls.length;
+	server.status = "complete";
+	await plugin.fire();
+	const after = plugin.calls.slice(before);
+	assert.deepEqual(attemptCalls("GET"), ["/a", "/a"]);
+	assert.ok(after.filter((call) => call.options.directory === "/a").length > 1);
+	plugin.setComposerDirectory("/a");
+	assert.ok(plugin.texts().includes("Вход выполнен."));
+});
+
+test("a redirect pasted after a session change completes the original attempt", async () => {
+	const { plugin, attemptCalls, login } = movable({
+		session: { id: "S1", serverId: "local", directory: "/a" },
+	});
+	await login();
+	const paste = plugin.button("Вставить redirect URL");
+	plugin.setSession({ id: "S2", serverId: "remote", directory: "/b" });
+	plugin.setComposerDirectory("/b");
+	plugin.emitRoutedChanged("S2");
+	await flush();
+	const before = plugin.calls.length;
+	await paste.onPress();
+	await flush();
+	assert.deepEqual(attemptCalls("POST"), ["/a"]);
+	const after = plugin.calls.slice(before);
+	assert.ok(after.length > 0);
+	assert.ok(after.every((call) => call.options.server === "local" && call.options.directory === "/a"));
+});
+
+test("a failed redirect completion after a location change reads status in the starting scope", async () => {
+	const { plugin, server, attemptCalls, login } = movable();
+	await login();
+	const paste = plugin.button("Вставить redirect URL");
+	server.complete = false;
+	plugin.setComposerDirectory("/b");
+	await paste.onPress();
+	await flush();
+	assert.deepEqual(attemptCalls("POST"), ["/a"]);
+	assert.deepEqual(attemptCalls("GET"), ["/a"]);
+	assert.ok(!plugin.texts().join(" ").includes("SECRET-CODE"));
+	plugin.setComposerDirectory("/a");
+	assert.ok(plugin.button("Вставить redirect URL"));
+});
+
+test("cancel after a location change deletes the attempt in its starting scope", async () => {
+	const { plugin, attemptCalls, login } = movable();
+	await login();
+	const cancel = plugin.button("Отмена");
+	plugin.setComposerDirectory("/b");
+	cancel.onPress();
+	await flush();
+	assert.deepEqual(attemptCalls("DELETE"), ["/a"]);
+	assert.equal(plugin.timers.size, 0);
+});
+
+test("the attempt timeout after a location change deletes in the starting scope", async () => {
+	let now = 1000;
+	const { plugin, attemptCalls, login } = movable({ now: () => now });
+	await login();
+	plugin.setComposerDirectory("/b");
+	now += 5 * 60 * 1000;
+	await plugin.fire();
+	assert.deepEqual(attemptCalls("DELETE"), ["/a"]);
+});
+
+test("a location change while OAuth starts keeps the POST and late DELETE in the starting scope", async () => {
+	const { plugin, server, directories, attemptCalls } = movable();
+	let release;
+	server.hold = new Promise((resolve) => {
+		release = resolve;
+	});
+	await plugin.ready();
+	const auth = plugin.button("Auth").onPress();
+	plugin.setComposerDirectory("/b");
+	await flush();
+	assert.deepEqual(directories((call) => call.method === "POST"), ["/a"]);
+	plugin.dialogSpec().onDismiss();
+	release();
+	await auth;
+	await flush();
+	assert.deepEqual(attemptCalls("DELETE"), ["/a"]);
+});
+
+test("a list refresh queued before a location change is repeated in the starting scope", async () => {
+	const { plugin, server, directories } = movable();
+	await plugin.ready();
+	let release;
+	server.listHold = new Promise((resolve) => {
+		release = resolve;
+	});
+	const refresh = plugin.button("Обновить").onPress();
+	const auth = plugin.button("Auth").onPress();
+	const before = plugin.calls.length;
+	plugin.setComposerDirectory("/b");
+	release();
+	await refresh;
+	await auth;
+	await flush();
+	const reads = plugin.calls.slice(before).filter((call) => call.path === "/api/mcp");
+	assert.ok(reads.some((call) => call.options.directory === "/a"));
+	assert.deepEqual(directories((call) => call.method === "POST"), ["/a"]);
+	plugin.setComposerDirectory("/a");
+	assert.ok(plugin.button("Отмена"));
+});
+
+test("a repeated login captures the scope of its own start", async () => {
+	const { plugin, directories, attemptCalls, press, login } = movable();
+	await login();
+	plugin.setComposerDirectory("/b");
+	plugin.pill("S1");
+	await flush();
+	await press("Auth");
+	assert.deepEqual(directories((call) => call.method === "POST"), ["/a", "/b"]);
+	await plugin.fire();
+	assert.deepEqual(attemptCalls("GET").sort(), ["/a", "/b"]);
+	await press("Отмена");
+	plugin.setComposerDirectory("/a");
+	await press("Отмена");
+	assert.deepEqual(attemptCalls("DELETE"), ["/b", "/a"]);
+	await press("Auth");
+	await plugin.fire();
+	assert.deepEqual(attemptCalls("GET").slice(2), ["/a"]);
+});
+
 test("many MCPs live in a scrollable list", async () => {
 	const rows = Array.from({ length: 30 }, (_, index) => ({
 		name: "mcp-" + index,
