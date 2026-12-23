@@ -3,4 +3,4 @@ name = "MCP Auth"
 version = "0.1.18"
 contract = "1.15"
 capabilities = ["server-write"]
-description = "Вход и выход MCP по OAuth в текущей Location"
+description = "OAuth sign-in and sign-out for MCP servers"
