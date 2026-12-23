@@ -3,6 +3,13 @@
 	"version": "0.1.19",
 	"private": true,
 	"type": "commonjs",
+	"exports": {
+		"./gui-experimental": "./plugins/mcp-auth/plugin.toml"
+	},
+	"files": [
+		"plugins/mcp-auth",
+		"README_RU.md"
+	],
 	"scripts": {
 		"test": "node --test test/*.test.cjs",
 		"version:bump": "bash .deploy/bump-version.sh",
