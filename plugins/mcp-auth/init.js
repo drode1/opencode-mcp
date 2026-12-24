@@ -558,19 +558,19 @@ module.exports = plugin.defineWindow((ctx) => {
 		const ready = row.action === "unauth";
 		const error = row.reason;
 		const hint = tr(error ? row.reason : ready ? "authorized" : "required");
-		if (ready)
+		const busy = !!attempt && attempt.integrationID === row.integrationID;
+		if (ready && !busy)
 			controls.push(button({
 				text: tr("unauth"),
 				variant: "danger",
 				disabled: !!attempt,
 				onPress: view.Handler(() => signOut(session, row)),
 			}));
-		if (row.action)
+		if (row.action && !busy)
 			controls.push(ui.row({ radius: 7, fill: "accent-subtle", border: "border-weak" }, [
 				button({
 					text: tr(ready ? "reauth" : "auth"),
 					variant: "ghost",
-					loading: !!attempt && attempt.integrationID === row.integrationID,
 					disabled: !!attempt,
 					onPress: view.Handler(() => startAuth(session, row)),
 				}),

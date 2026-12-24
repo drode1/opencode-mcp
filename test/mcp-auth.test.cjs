@@ -649,7 +649,7 @@ test("Auth starts OAuth for the selected MCP and opens the browser in one click"
 		JSON.stringify(post.options),
 		JSON.stringify({ server: "local", directory: "/work" }),
 	);
-	assert.equal(plugin.button("Auth").loading, true);
+	assert.equal(plugin.button("Auth"), undefined, "the waiting row has no spinning Auth");
 	assert.ok(plugin.buttons().every((button) => button.size === "normal"));
 	const texts = plugin.texts();
 	assert.ok(texts.includes("Домен: gitlab.example.com"));
@@ -696,7 +696,7 @@ test("while OAuth start has no URL the dialog shows only starting text and Cance
 	assert.equal(plugin.button("Открыть браузер"), undefined);
 	assert.equal(plugin.button("Копировать ссылку"), undefined);
 	assert.ok(plugin.button("Отмена"));
-	assert.equal(plugin.button("Auth").loading, true);
+	assert.equal(plugin.button("Auth"), undefined);
 	assert.equal(plugin.external.length, 0);
 	release();
 	await pending;
