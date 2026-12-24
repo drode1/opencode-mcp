@@ -605,33 +605,35 @@ module.exports = plugin.defineWindow((ctx) => {
 		return "reasonFailed";
 	}
 	function attemptNode(view, session, attempt) {
-		const nodes = [
-			ui.text(tr("attemptDomain", { domain: attempt.domain }), {
-				size: 14.52,
-				weight: "semibold",
-			}),
-		];
-		if (attempt.status !== "done")
-			nodes.push(ui.text(tr("attemptPending"), { size: 12 }));
-		const controls = [
-			button({
-				text: tr("openBrowser"),
-				disabled: !attempt.url,
-				onPress: view.Handler(() => openBrowser(attempt)),
-			}),
-			button({
-				text: tr("copyLink"),
-				disabled: !attempt.url,
-				onPress: view.Handler(() => system.CopyText(attempt.url)),
-			}),
-		];
-		if (attempt.paste || attempt.mode === "code")
-			controls.push(
-				button({
-					text: tr("paste"),
-					onPress: view.Handler(() => pasteCode(session, attempt)),
+		const nodes = [];
+		const controls = [];
+		if (attempt.url) {
+			nodes.push(
+				ui.text(tr("attemptDomain", { domain: attempt.domain }), {
+					size: 14.52,
+					weight: "semibold",
 				}),
 			);
+			if (attempt.status !== "done")
+				nodes.push(ui.text(tr("attemptPending"), { size: 12 }));
+			controls.push(
+				button({
+					text: tr("openBrowser"),
+					onPress: view.Handler(() => openBrowser(attempt)),
+				}),
+				button({
+					text: tr("copyLink"),
+					onPress: view.Handler(() => system.CopyText(attempt.url)),
+				}),
+			);
+			if (attempt.paste || attempt.mode === "code")
+				controls.push(
+					button({
+						text: tr("paste"),
+						onPress: view.Handler(() => pasteCode(session, attempt)),
+					}),
+				);
+		} else nodes.push(ui.text(tr("attemptStarting"), { size: 12 }));
 		controls.push(
 			button({
 				text: tr("cancel"),

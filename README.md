@@ -17,7 +17,7 @@ The plugin uses only the public Rune API and the server HTTP API. It has no RPC 
 - The window still lists every MCP, including `disabled`, `failed`, `pending` and `needs_auth` entries.
 - The count loads at startup and updates on session or Location changes and MCP, integration or credential events. These background refreshes do not open the window or start OAuth.
 - Hover over the status icon or focus it with Tab for details. Signed-in servers offer `Unauth` and `Reauth`. Before sign-in or on error, use `Auth`. Use `Refresh` to reload the list.
-- `Auth` and `Reauth` start OAuth for the selected MCP through `POST /api/integration/{id}/connect/oauth`, then open the validated HTTPS authorization URL. The dialog keeps `Open browser` and `Copy link` as manual fallbacks. In `auto` mode the status is polled every 500 ms; in `paste` mode you can paste the redirect URL into a hidden field.
+- `Auth` and `Reauth` start OAuth for the selected MCP through `POST /api/integration/{id}/connect/oauth`, then open the validated HTTPS authorization URL. Until the authorization URL arrives, the dialog shows only that sign-in is starting and `Cancel`. After the URL is ready, it keeps `Open browser` and `Copy link` as manual fallbacks. In `auto` mode the status is polled every 500 ms; in `paste` mode you can paste the redirect URL into a hidden field.
 - Sign-out deletes the only OAuth credential of that integration after you confirm.
 - Only the server name appears when an MCP has no unambiguous OAuth link: no `integrationID`, an integration shared by several MCPs, several methods or accounts, a non-OAuth method, a required form, a disabled MCP or incomplete integration data.
 

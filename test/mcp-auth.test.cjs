@@ -664,6 +664,50 @@ test("Auth starts OAuth for the selected MCP and opens the browser in one click"
 	assert.equal(plugin.logs.length, 0);
 });
 
+test("while OAuth start has no URL the dialog shows only starting text and Cancel", async () => {
+	let release;
+	const hold = new Promise((resolve) => { release = resolve; });
+	const plugin = create({
+		handler: (method, path) => {
+			if (method === "POST" && path === "/api/integration/i1/connect/oauth")
+				return hold.then(() => ({
+					ok: true,
+					status: 200,
+					json: {
+						data: {
+							attemptID: "att-mm",
+							url: "https://auth.example.com/mm?state=SECRET-STATE-MM",
+							mode: "auto",
+						},
+					},
+				}));
+			return lists(
+				[{ name: "mm-mcp", integrationID: "i1", status: { status: "needs_auth" } }],
+				[oauthIntegration],
+			)(method, path);
+		},
+	});
+	await plugin.ready();
+	const pending = plugin.button("Auth").onPress();
+	await flush();
+	const starting = plugin.texts();
+	assert.ok(starting.includes("Запуск входа…"));
+	assert.equal(starting.some((text) => text.startsWith("Домен:")), false);
+	assert.equal(plugin.button("Открыть браузер"), undefined);
+	assert.equal(plugin.button("Копировать ссылку"), undefined);
+	assert.ok(plugin.button("Отмена"));
+	assert.equal(plugin.button("Auth").loading, true);
+	assert.equal(plugin.external.length, 0);
+	release();
+	await pending;
+	await flush();
+	assert.ok(plugin.texts().includes("Домен: auth.example.com"));
+	assert.ok(plugin.button("Открыть браузер"));
+	assert.ok(plugin.button("Копировать ссылку"));
+	assert.ok(!plugin.texts().join(" ").includes("SECRET-STATE-MM"));
+	assert.equal(plugin.logs.length, 0);
+});
+
 test("Auth does not start OAuth if the selected MCP changed before the click", async () => {
 	let mcpReads = 0;
 	const plugin = create({

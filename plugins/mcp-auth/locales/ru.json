@@ -14,6 +14,7 @@
  "reasonUnknown": "Неизвестная схема статуса.",
  "reasonFailed": "Транспорт не отвечает. Нажмите «Обновить».",
  "attemptDomain": "Домен: {{domain}}",
+ "attemptStarting": "Запуск входа…",
  "attemptPending": "Ожидание подтверждения в браузере…",
  "attemptDone": "Вход выполнен.",
  "attemptFailed": "Провайдер отклонил вход.",
