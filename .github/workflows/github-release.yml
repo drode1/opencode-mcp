@@ -221,3 +221,28 @@ jobs:
           else
             gh release create "$TAG" out/* --title "$TAG" --notes 'Автоматический релиз из main' --verify-tag
           fi
+
+  forgejo-release:
+    needs: [select, check, release]
+    if: needs.select.outputs.tag != '' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: forgejo-release-${{ needs.select.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.select.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Publish matching Forgejo release
+        env:
+          GITHUB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          GITHUB_SERVER_URL: https://git.eremezov.ru
+          GITHUB_REPOSITORY: e.remezov/opencode-mcp
+          GITHUB_REF_NAME: ${{ needs.select.outputs.tag }}
+        run: bash .deploy/forgejo-mirror-release.sh
