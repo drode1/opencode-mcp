@@ -8,7 +8,7 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
 TAG=$GITHUB_REF_NAME
 cd "$ROOT"
-GITHUB_REF_TYPE=tag npm run version:check
+GITHUB_REF_NAME="$TAG" GITHUB_REF_TYPE=tag npm run version:check
 out=$(mktemp -d)
 response=$(mktemp)
 assets=$(mktemp)
