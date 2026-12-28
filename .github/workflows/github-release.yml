@@ -244,5 +244,5 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
           GITHUB_SERVER_URL: https://git.eremezov.ru
           GITHUB_REPOSITORY: e.remezov/opencode-mcp
-          GITHUB_REF_NAME: ${{ needs.select.outputs.tag }}
+          RELEASE_TAG: ${{ needs.select.outputs.tag }}
         run: bash .deploy/forgejo-mirror-release.sh

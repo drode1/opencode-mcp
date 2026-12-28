@@ -2,11 +2,11 @@
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-: "${GITHUB_REF_NAME:?GITHUB_REF_NAME is required}"
+: "${RELEASE_TAG:?RELEASE_TAG is required}"
 : "${GITHUB_SERVER_URL:?GITHUB_SERVER_URL is required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
-TAG=$GITHUB_REF_NAME
+TAG=$RELEASE_TAG
 cd "$ROOT"
 python3 "$ROOT/.deploy/version-manifest.py" check "$ROOT" "$ROOT/.version-bump.json" "$TAG"
 out=$(mktemp -d)
