@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -33,14 +34,11 @@ jobs:
           npm run check
           git diff --check
 
-  release:
-    name: Release
+  mirror-release:
+    name: Mirror release
     needs: validate
     if: >-
-      github.server_url != 'https://github.com' &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.message, '[skip ci]')
+      github.server_url != 'https://github.com' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -57,13 +55,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: true
-      - name: Install locked dependencies
-        run: bash .deploy/setup-ci.sh
-      - name: Bump, tag, and publish release
+      - name: Publish matching release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_SHA: ${{ github.sha }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
-        run: bash .deploy/ci-bump-and-tag.sh
+        run: bash .deploy/forgejo-mirror-release.sh
