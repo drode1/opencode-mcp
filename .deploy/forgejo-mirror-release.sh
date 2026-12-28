@@ -7,10 +7,6 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
 TAG=$GITHUB_REF_NAME
-if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-	echo 'Expected a vX.Y.Z tag' >&2
-	exit 1
-fi
 cd "$ROOT"
 GITHUB_REF_TYPE=tag npm run version:check
 out=$(mktemp -d)
