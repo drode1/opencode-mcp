@@ -167,30 +167,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  release-main:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: release-main
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: true
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-      - name: Publish the manifest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_SHA: ${{ github.sha }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: bash .deploy/github-bump-and-release.sh
-
   release:
     needs: [select, check]
     if: needs.select.outputs.tag != '' && github.event_name != 'pull_request'
@@ -216,9 +192,7 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$REVISION"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TAG" --notes 'Автоматический релиз из main'
-            gh release upload "$TAG" out/* --clobber
+            echo "Release already exists: $TAG"
           else
-            gh release create "$TAG" out/* --title "$TAG" --notes 'Автоматический релиз из main' --verify-tag
+            gh release create "$TAG" out/* --title "$TAG" --generate-notes --verify-tag
           fi
-
