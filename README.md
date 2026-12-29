@@ -25,17 +25,17 @@ The plugin uses only the public Rune API and the server HTTP API. It has no RPC 
 
 No dependencies, no build.
 
-1. Get the plugin directory of a release, either the `mcp-auth-rune-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp/releases) or a checkout of the tag:
+1. Get the plugin directory of a release, either the `mcp-auth-rune-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp-auth/releases) or a checkout of the tag:
 
    ```bash
-   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp.git
+   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
    ```
 
 2. Copy it into the Rune plugins directory (macOS path shown):
 
    ```bash
    mkdir -p "$HOME/Library/Application Support/rune-opencode/plugins"
-   cp -R opencode-mcp/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
+   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
    ```
 
 3. Enable `MCP Auth` in Rune and open a chat. The badge count should match the entries with `connected` status in `opencode-cli mcp list` for the same Location.

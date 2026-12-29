@@ -25,17 +25,17 @@
 
 Зависимостей нет, сборка не нужна.
 
-1. Возьмите каталог плагина из выпуска: архив `mcp-auth-rune-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp/releases) или checkout тега:
+1. Возьмите каталог плагина из выпуска: архив `mcp-auth-rune-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp-auth/releases) или checkout тега:
 
    ```bash
-   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp.git
+   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
    ```
 
 2. Скопируйте его в каталог плагинов Rune (путь для macOS):
 
    ```bash
    mkdir -p "$HOME/Library/Application Support/rune-opencode/plugins"
-   cp -R opencode-mcp/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
+   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
    ```
 
 3. Включите плагин `MCP Auth` в Rune и откройте чат. Счётчик должен совпадать с числом строк `connected` в `opencode-cli mcp list` той же Location.
