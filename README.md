@@ -7,9 +7,9 @@
 
 > **Disclaimer.** This is an independent plugin. It is not affiliated with, endorsed by or maintained by the OpenCode project or Anomaly.
 
-A Rune Desktop plugin (the OpenCode V2 desktop app): a badge with the number of MCP servers in the current Location, a window with the MCP list, and OAuth sign-in and sign-out.
+A OpenCode Desktop plugin (the OpenCode V2 desktop app): a badge with the number of MCP servers in the current Location, a window with the MCP list, and OAuth sign-in and sign-out.
 
-The plugin uses only the public Rune API and the server HTTP API. It has no RPC of its own, does not start a CLI and does not parse terminal output. Tokens are never read or stored: sign-in values live in memory until the operation ends.
+The plugin uses only the public OpenCode API and the server HTTP API. It has no RPC of its own, does not start a CLI and does not parse terminal output. Tokens are never read or stored: sign-in values live in memory until the operation ends.
 
 ## What it does
 
@@ -25,20 +25,20 @@ The plugin uses only the public Rune API and the server HTTP API. It has no RPC 
 
 No dependencies, no build.
 
-1. Get the plugin directory of a release, either the `mcp-auth-rune-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp-auth/releases) or a checkout of the tag:
+1. Get the plugin directory of a release, either the `mcp-auth-opencode-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp-auth/releases) or a checkout of the tag:
 
    ```bash
    git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
    ```
 
-2. Copy it into the Rune plugins directory (macOS path shown):
+2. Copy it into the OpenCode plugins directory (macOS path shown):
 
    ```bash
-   mkdir -p "$HOME/Library/Application Support/rune-opencode/plugins"
-   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
+   mkdir -p "$HOME/Library/Application Support/opencode/plugins"
+   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
    ```
 
-3. Enable `MCP Auth` in Rune and open a chat. The badge count should match the entries with `connected` status in `opencode-cli mcp list` for the same Location.
+3. Enable `MCP Auth` in OpenCode and open a chat. The badge count should match the entries with `connected` status in `opencode-cli mcp list` for the same Location.
 
 One-off check without installing, from the repository root:
 
@@ -48,10 +48,10 @@ opencode-desktop --plugin-dir "$PWD/plugins/mcp-auth"
 
 ## Rollback
 
-Disable `MCP Auth` in Rune and delete its directory:
+Disable `MCP Auth` in OpenCode and delete its directory:
 
 ```bash
-rm -rf "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
+rm -rf "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
 ```
 
 Rolling back does not undo a sign-out you already did: the deleted credential is not restored. Use `Auth` to sign in again.
@@ -62,7 +62,7 @@ Rolling back does not undo a sign-out you already did: the deleted credential is
 npm run check
 ```
 
-Runs the tests and the version check. Tests use fixtures that replace `@opencode/plugin`, `@opencode/ui` and Rune services; no real requests are sent and no tokens are used.
+Runs the tests and the version check. Tests use fixtures that replace `@opencode/plugin`, `@opencode/ui` and OpenCode services; no real requests are sent and no tokens are used.
 
 ## Files
 

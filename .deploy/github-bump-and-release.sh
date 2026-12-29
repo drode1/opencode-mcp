@@ -50,7 +50,7 @@ npm pack --ignore-scripts --pack-destination "$out"
 for manifest in plugins/*/plugin.toml; do
 	[[ -f "$manifest" ]] || continue
 	name=$(basename "$(dirname "$manifest")")
-	(cd plugins && zip -qr "$out/${name}-rune-plugin-${tag}.zip" "$name")
+	(cd plugins && zip -qr "$out/${name}-opencode-plugin-${tag}.zip" "$name")
 done
 body='Автоматический релиз из main'
 if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

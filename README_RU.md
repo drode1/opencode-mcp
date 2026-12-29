@@ -7,9 +7,9 @@
 
 > **Дисклеймер.** Это независимый плагин. Он не связан с проектом OpenCode и компанией Anomaly, не одобрен и не поддерживается ими.
 
-Плагин Rune Desktop: плашка со счётчиком MCP текущей Location, окно со списком MCP и вход или выход по OAuth.
+Плагин OpenCode Desktop: плашка со счётчиком MCP текущей Location, окно со списком MCP и вход или выход по OAuth.
 
-Плагин использует только публичный API Rune и HTTP API сервера. Своего RPC, запуска CLI и разбора терминального вывода нет. Токены не читаются и не хранятся: значения попытки входа живут в памяти до конца операции.
+Плагин использует только публичный API OpenCode и HTTP API сервера. Своего RPC, запуска CLI и разбора терминального вывода нет. Токены не читаются и не хранятся: значения попытки входа живут в памяти до конца операции.
 
 ## Что делает
 
@@ -25,20 +25,20 @@
 
 Зависимостей нет, сборка не нужна.
 
-1. Возьмите каталог плагина из выпуска: архив `mcp-auth-rune-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp-auth/releases) или checkout тега:
+1. Возьмите каталог плагина из выпуска: архив `mcp-auth-opencode-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp-auth/releases) или checkout тега:
 
    ```bash
    git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
    ```
 
-2. Скопируйте его в каталог плагинов Rune (путь для macOS):
+2. Скопируйте его в каталог плагинов OpenCode (путь для macOS):
 
    ```bash
-   mkdir -p "$HOME/Library/Application Support/rune-opencode/plugins"
-   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
+   mkdir -p "$HOME/Library/Application Support/opencode/plugins"
+   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
    ```
 
-3. Включите плагин `MCP Auth` в Rune и откройте чат. Счётчик должен совпадать с числом строк `connected` в `opencode-cli mcp list` той же Location.
+3. Включите плагин `MCP Auth` в OpenCode и откройте чат. Счётчик должен совпадать с числом строк `connected` в `opencode-cli mcp list` той же Location.
 
 Разовая проверка без установки, из корня репозитория:
 
@@ -48,10 +48,10 @@ opencode-desktop --plugin-dir "$PWD/plugins/mcp-auth"
 
 ## Откат
 
-Отключите плагин `MCP Auth` в Rune и удалите его каталог:
+Отключите плагин `MCP Auth` в OpenCode и удалите его каталог:
 
 ```bash
-rm -rf "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
+rm -rf "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
 ```
 
 Откат не отменяет уже выполненный выход: удалённый credential не восстанавливается. Повторный вход выполняется кнопкой `Auth`.
@@ -62,7 +62,7 @@ rm -rf "$HOME/Library/Application Support/rune-opencode/plugins/mcp-auth"
 npm run check
 ```
 
-Запускает тесты и сверку версий. Тесты работают на фикстурах: подменяют `@opencode/plugin`, `@opencode/ui` и сервисы Rune, реальные запросы не отправляются, токены не используются.
+Запускает тесты и сверку версий. Тесты работают на фикстурах: подменяют `@opencode/plugin`, `@opencode/ui` и сервисы OpenCode, реальные запросы не отправляются, токены не используются.
 
 ## Лицензия
 

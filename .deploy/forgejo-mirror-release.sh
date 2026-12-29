@@ -18,7 +18,7 @@ npm pack --ignore-scripts --pack-destination "$out"
 for manifest in plugins/*/plugin.toml; do
 	[[ -f "$manifest" ]] || continue
 	name=$(basename "$(dirname "$manifest")")
-	(cd plugins && zip -qr "$out/${name}-rune-plugin-${TAG}.zip" "$name")
+	(cd plugins && zip -qr "$out/${name}-opencode-plugin-${TAG}.zip" "$name")
 done
 api_base="${GITHUB_SERVER_URL%/}/api/v1/repos/${GITHUB_REPOSITORY}"
 payload=$(TAG="$TAG" python3 -c 'import json, os; tag=os.environ["TAG"]; print(json.dumps({"tag_name":tag,"name":tag,"body":"Автоматический релиз из main","draft":False,"prerelease":False}, ensure_ascii=False))')
