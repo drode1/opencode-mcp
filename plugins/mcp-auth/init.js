@@ -1,9 +1,8 @@
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
+const sidecar = require("./sidecar.cjs");
 
 const POLL_MS = 500;
-const ATTEMPT_LIMIT_MS = 5 * 60 * 1000;
-const KNOWN_STATUSES = new Set(["connected", "pending", "needs_auth", "failed", "disabled"]);
 
 module.exports = plugin.defineWindow((ctx) => {
 	const i18n = ctx.GetService("I18n");
@@ -122,87 +121,18 @@ module.exports = plugin.defineWindow((ctx) => {
 			throw Error("mcp list unavailable");
 		if (!integrations || !integrations.ok || !Array.isArray(integrations.json?.data))
 			throw Error("integration list unavailable");
-		return resolveRows(mcps.json.data, integrations.json.data);
+		return sidecar.resolveRows(mcps.json.data, integrations.json.data);
 	}
 
-	function resolveRows(mcps, integrations) {
-		const byId = new Map();
-		for (const integration of integrations)
-			if (integration && typeof integration.id === "string")
-				byId.set(integration.id, integration);
-		const perIntegration = new Map();
-		for (const mcp of mcps) {
-			const id = mcp && typeof mcp.integrationID === "string" ? mcp.integrationID : null;
-			if (id) perIntegration.set(id, (perIntegration.get(id) || 0) + 1);
-		}
-		return mcps.map((mcp) => {
-			const name = mcp && typeof mcp.name === "string" ? mcp.name : "";
-			const status =
-				mcp && mcp.status && typeof mcp.status.status === "string"
-					? mcp.status.status
-					: "unknown";
-			const integrationID =
-				mcp && typeof mcp.integrationID === "string" ? mcp.integrationID : null;
-			const row = {
-				name,
-				status,
-				integrationID,
-				methodID: null,
-				credentialID: null,
-				label: null,
-				action: null,
-				reason: null,
-			};
-			if (!integrationID || !byId.has(integrationID))
-				return row;
-			if ((perIntegration.get(integrationID) || 0) > 1)
-				return row;
-			const integration = byId.get(integrationID);
-			const methods = Array.isArray(integration.methods) ? integration.methods : [];
-			const oauth = methods.filter((method) => method && method.type === "oauth");
-			if (oauth.length !== 1 || methods.length !== 1) return row;
-			const method = oauth[0];
-			const methodID = typeof method.id === "string" && method.id ? method.id : null;
-			if (!methodID) return row;
-			if (method.form) return row;
-			if (!Array.isArray(integration.connections)) return row;
-			const connections = integration.connections;
-			const credentials = connections.filter(
-				(connection) =>
-					connection &&
-					connection.type === "credential" &&
-					connection.method === "oauth",
-			);
-			if (credentials.length > 1)
-				return row;
-			if (connections.length > credentials.length)
-				return row;
-			if (status === "disabled") return row;
-			if (!KNOWN_STATUSES.has(status)) row.reason = "reasonUnknown";
-			if (status === "failed") row.reason = failureReason(mcp.status);
-			if (status === "schema_error") row.reason = "schema";
-			if (status === "needs_auth" && (mcp.status.error || mcp.status.message)) {
-				const reason = failureReason(mcp.status);
-				if (reason !== "reasonFailed") row.reason = reason;
-			}
-			const credential = credentials[0];
-			if (credential && typeof credential.id !== "string")
-				return row;
-			if (credential) {
-				return {
-					...row,
-					methodID,
-					action: status === "connected" ? "unauth" : "auth",
-					label: credential.label ?? null,
-					credentialID: credential.id,
-				};
-			}
-			return { ...row, methodID, action: "auth" };
-		});
-	}
-
-	function targetOf(raw) {
+	async function targetOf(raw) {
 		if (typeof raw !== "string") return null;
+		let domain;
+		try {
+			domain = await sidecar.validateTarget(raw);
+		} catch {
+			return null;
+		}
+		if (!domain) return null;
 		let target;
 		try {
 			target = new URL(raw);
@@ -210,9 +140,8 @@ module.exports = plugin.defineWindow((ctx) => {
 			return null;
 		}
 		if (target.protocol !== "https:" || !target.hostname) return null;
-		return target;
+		return { href: target.href, hostname: domain };
 	}
-
 	function notify(session, key) {
 		stateFor(session).notice = key;
 	}
@@ -230,6 +159,17 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	function notifyAttempt(key, noticeKey) {
 		states.get(key).notice = noticeKey;
+	}
+
+	async function transitionAttempt(attempt, event) {
+		try {
+			const next = await sidecar.transition(attempt.status, event);
+			if (typeof next !== "string" || !next) throw Error("invalid response");
+			attempt.status = next;
+			return next;
+		} catch {
+			throw Error(`invalid OAuth transition from ${attempt.status} via ${event}`);
+		}
 	}
 
 	function schedule(key, session, attempt) {
@@ -279,6 +219,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			timer: null,
 		};
 		attempts.set(key, attempt);
+		await transitionAttempt(attempt, "create");
 		dialog.Refresh();
 		const rows = await requestLists(session, state, true);
 		if (attempts.get(key) !== attempt) return;
@@ -292,6 +233,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			current.action !== row.action ||
 			current.methodID !== row.methodID
 		) {
+			await transitionAttempt(attempt, "cancel");
 			attempts.delete(key);
 			notifyAttempt(key, rows ? "changed" : "startFailed");
 			dialog.Refresh();
@@ -316,7 +258,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			return;
 		}
 		const data = response && response.ok ? response.json?.data : undefined;
-		const target = data ? targetOf(data.url) : null;
+		const target = data ? await targetOf(data.url) : null;
 		const mode =
 			data && (data.mode === "auto" || data.mode === "code") ? data.mode : null;
 		if (
@@ -326,17 +268,26 @@ module.exports = plugin.defineWindow((ctx) => {
 			typeof data.attemptID !== "string" ||
 			!data.attemptID
 		) {
+			await transitionAttempt(attempt, "cancel");
 			attempts.delete(key);
 			notifyAttempt(key, "startFailed");
 			dialog.Refresh();
 			return;
 		}
+		if (attempts.get(key) !== attempt) {
+			await discard(session, {
+				scope,
+				integrationID: row.integrationID,
+				attemptID: data.attemptID,
+			});
+			return;
+		}
+		await transitionAttempt(attempt, "started");
 		attempt.attemptID = data.attemptID;
 		attempt.url = target.href;
 		attempt.domain = target.hostname;
 		attempt.mode = mode;
 		attempt.paste = data.paste === true;
-		attempt.status = "pending";
 		openBrowser(attempt);
 		dialog.Refresh();
 		if (mode === "auto") schedule(key, session, attempt);
@@ -349,7 +300,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			attempt.inflight
 		)
 			return;
-		if (system.Now() - attempt.startedAt >= ATTEMPT_LIMIT_MS) {
+		if (await sidecar.attemptExpired(attempt.startedAt, system.Now())) {
 			await stop(key, session, attempt, "attemptTimeout");
 			return;
 		}
@@ -361,8 +312,11 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (!data) throw Error("attempt status unavailable");
 			if (data.paste === true) attempt.paste = true;
 			const status = typeof data.status === "string" ? data.status : "pending";
-			if (status === "pending") again = true;
-			else if (status === "failed" || status === "expired") {
+			if (status === "pending") {
+				await transitionAttempt(attempt, "poll_pending");
+				again = true;
+			} else if (status === "failed" || status === "expired") {
+				await transitionAttempt(attempt, status === "failed" ? "poll_failed" : "poll_expired");
 				await stop(
 					key,
 					session,
@@ -370,9 +324,15 @@ module.exports = plugin.defineWindow((ctx) => {
 					status === "failed" ? "attemptFailed" : "attemptExpired",
 				);
 				return;
-			} else await finish(key, session, attempt);
+			} else {
+				await transitionAttempt(attempt, "complete_success");
+				await finish(key, session, attempt);
+			}
 		} catch {
 			if (attempts.get(key) === attempt) {
+				try {
+					await transitionAttempt(attempt, "cancel");
+				} catch {}
 				attempts.delete(key);
 				notifyAttempt(key, "pollFailed");
 			}
@@ -386,6 +346,8 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	async function stop(key, session, attempt, noticeKey) {
 		clearTimer(attempt);
+		if (attempt.status !== "cancelled" && attempt.status !== "done")
+			await transitionAttempt(attempt, "cancel");
 		if (attempts.get(key) === attempt) attempts.delete(key);
 		if (attempt.attemptID) await discard(session, attempt);
 		if (noticeKey) notifyAttempt(key, noticeKey);
@@ -394,7 +356,6 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	async function finish(key, session, attempt) {
 		clearTimer(attempt);
-		attempt.status = "done";
 		await requestLists(session, states.get(key), true);
 		if (attempts.get(key) !== attempt) return;
 		attempts.delete(key);
@@ -409,7 +370,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			attempt.status !== "pending"
 		)
 			return;
-		attempt.status = "completing";
+		await transitionAttempt(attempt, "begin_complete");
 		dialog.Refresh();
 		const response = await request(
 			session,
@@ -427,10 +388,11 @@ module.exports = plugin.defineWindow((ctx) => {
 				status !== "failed" &&
 				status !== "expired"
 			) {
+				await transitionAttempt(attempt, "complete_success");
 				await finish(key, session, attempt);
 				return;
 			}
-			attempt.status = "pending";
+			await transitionAttempt(attempt, "complete_retry");
 			notifyAttempt(key, "completeFailed");
 			dialog.Refresh();
 			if (attempt.mode === "auto") schedule(key, session, attempt);
@@ -438,9 +400,11 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 		const status = await readStatus(session, attempt);
 		if (status === "failed" || status === "expired") {
+			await transitionAttempt(attempt, "complete_failed");
 			await stop(key, session, attempt, "completeFailed");
 			return;
 		}
+		await transitionAttempt(attempt, "complete_success");
 		await finish(key, session, attempt);
 	}
 
@@ -594,16 +558,6 @@ module.exports = plugin.defineWindow((ctx) => {
 		]);
 	}
 
-	function failureReason(status) {
-		const detail = String(status.error?.message ?? status.error ?? status.message ?? "");
-		if (/expired|invalid_grant/i.test(detail)) return "expired";
-		if (/timeout|timed out/i.test(detail)) return "timeout";
-		if (/enotfound|eai_again/i.test(detail)) return "dns";
-		if (/401|unauthorized/i.test(detail)) return "unauthorized";
-		if (/403|forbidden/i.test(detail)) return "forbidden";
-		if (/certificate|tls/i.test(detail)) return "certificate";
-		return "reasonFailed";
-	}
 	function attemptNode(view, session, attempt) {
 		const nodes = [];
 		const controls = [];

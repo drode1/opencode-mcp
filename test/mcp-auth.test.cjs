@@ -7,6 +7,13 @@ const assert = require("node:assert/strict");
 const root = join(__dirname, "..");
 const pluginDir = join(root, "plugins", "mcp-auth");
 const source = readFileSync(join(pluginDir, "init.js"), "utf8");
+const sidecar = require(join(pluginDir, "sidecar.cjs"));
+test.before(async () => {
+	await sidecar.resolveRows([], []);
+});
+test.after(async () => {
+	await sidecar.shutdownMcpAuthSidecar();
+});
 
 const ui = {
 	iconButton: (props) => ({kind:"iconButton",props}),
@@ -121,6 +128,7 @@ function create(options = {}) {
 			require: (id) => {
 				if (id === "@opencode/plugin") return { defineWindow: (fn) => fn };
 				if (id === "@opencode/ui") return ui;
+				if (id === "./sidecar.cjs") return require(join(pluginDir, "sidecar.cjs"));
 				throw new Error(`Unknown module: ${id}`);
 			},
 			setTimeout: (fn, ms) => {

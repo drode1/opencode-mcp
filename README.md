@@ -9,7 +9,7 @@
 
 A OpenCode Desktop plugin (the OpenCode V2 desktop app): a badge with the number of MCP servers in the current Location, a window with the MCP list, and OAuth sign-in and sign-out.
 
-The plugin uses only the public OpenCode API and the server HTTP API. It has no RPC of its own, does not start a CLI and does not parse terminal output. Tokens are never read or stored: sign-in values live in memory until the operation ends.
+The plugin uses only the public OpenCode API and the server HTTP API. A thin JavaScript adapter keeps host callbacks, HTTP requests and UI registration; Rust owns row resolution, URL validation and OAuth state transitions through a packaged line-oriented stdio sidecar. The plugin does not register a server RPC, start a CLI or parse terminal output. Tokens are never read or stored: sign-in values live in memory until the operation ends.
 
 ## What it does
 
@@ -23,19 +23,20 @@ The plugin uses only the public OpenCode API and the server HTTP API. It has no 
 
 ## Install
 
-No dependencies, no build.
+No runtime dependencies or build are required for a release plugin archive. The archive contains Rust sidecars for macOS arm64/x64 and Linux arm64/x64; a source checkout does not contain generated binaries.
 
-1. Get the plugin directory of a release, either the `mcp-auth-opencode-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp-auth/releases) or a checkout of the tag:
+1. Get the `mcp-auth-opencode-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp-auth/releases):
 
    ```bash
-   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
+   curl -L -o mcp-auth.zip https://github.com/drode1/opencode-mcp-auth/releases/download/vX.Y.Z/mcp-auth-opencode-plugin-vX.Y.Z.zip
+   unzip mcp-auth.zip
    ```
 
 2. Copy it into the OpenCode plugins directory (macOS path shown):
 
    ```bash
    mkdir -p "$HOME/Library/Application Support/opencode/plugins"
-   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
+   cp -R mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
    ```
 
 3. Enable `MCP Auth` in OpenCode and open a chat. The badge count should match the entries with `connected` status in `opencode-cli mcp list` for the same Location.
@@ -68,6 +69,8 @@ Runs the tests and the version check. Tests use fixtures that replace `@opencode
 
 - `plugins/mcp-auth/plugin.toml`: manifest, contract `1.15`.
 - `plugins/mcp-auth/init.js`: badge, window, sign-in and sign-out.
+- `plugins/mcp-auth/sidecar.cjs`: thin stdio bridge to the Rust runtime.
+- `dist/sidecar/<platform>/opencode-mcp-auth-sidecar`: packaged Rust runtime binaries.
 - `plugins/mcp-auth/locales/ru.json`, `locales/en.json`: texts with the same key set.
 - `test/mcp-auth.test.cjs`: tests on `node:test`.
 
