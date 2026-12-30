@@ -26,7 +26,7 @@ The plugin uses only the public OpenCode API and the server HTTP API. It has no 
 No dependencies, no build. Install a versioned release tag over SSH with the OpenCode CLI:
 
 ```bash
-opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
 ```
 
 The same entry can be placed in the global `~/.config/opencode/opencode.jsonc`:
@@ -35,7 +35,7 @@ The same entry can be placed in the global `~/.config/opencode/opencode.jsonc`:
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    "git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13"
+    "git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13"
   ]
 }
 ```
@@ -47,8 +47,8 @@ The `#vX.Y.Z` ref pins an existing release tag. OpenCode fetches the package ove
 Roll back to an earlier release tag over SSH:
 
 ```bash
-opencode plugin remove 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
-opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.12'
+opencode plugin remove 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.12'
 ```
 
 Alternatively change the `#vX.Y.Z` ref in the `plugins` entry to the earlier version and reload OpenCode. To remove the plugin completely, run `opencode plugin remove` with the configured `git+ssh` specifier instead of deleting files by hand.

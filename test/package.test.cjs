@@ -33,7 +33,7 @@ test("the npm package ships the whole GUI plugin and no server entry", (t) => {
 test("install and rollback docs require git+ssh versioned refs without manual clones or file deletion", () => {
 	for (const file of ["README.md", "README_RU.md", "docs/spec.md"]) {
 		const text = fs.readFileSync(path.join(root, file), "utf8");
-		assert.match(text, /git\+ssh:\/\/git@git\.eremezov\.ru\/e\.remezov\/opencode-mcp-auth\.git#v/);
+		assert.match(text, /git\+ssh:\/\/git@github\.com\/drode1\/opencode-mcp-auth\.git#v/);
 		assert.doesNotMatch(text, /git clone\b/);
 		assert.doesNotMatch(text, /--plugin-dir\b/);
 		assert.doesNotMatch(text, /\brm\s+-rf\b/);

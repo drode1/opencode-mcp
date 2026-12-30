@@ -1153,7 +1153,9 @@ function movable(options = {}) {
 				return { ok: server.complete, status: server.complete ? 204 : 500, text: "" };
 			if (method === "DELETE") return { ok: true, status: 204, text: "" };
 			if (path.includes("/connect/oauth/"))
-				return { ok: true, status: 200, json: { data: { status: server.status } } };
+				return server.down
+					? { ok: false, status: 503, text: "" }
+					: { ok: true, status: 200, json: { data: { status: server.status } } };
 			if (path === "/api/mcp" && server.listHold)
 				return server.listHold.then(() => rows(method, path));
 			return rows(method, path);
@@ -1188,6 +1190,24 @@ test("polling keeps the starting scope after the location changes", async () => 
 	assert.ok(after.filter((call) => call.options.directory === "/a").length > 1);
 	plugin.setComposerDirectory("/a");
 	assert.ok(plugin.texts().includes("Вход выполнен."));
+});
+
+test("a login survives a few lost status answers and gives up after five in a row", async () => {
+	const { plugin, server, attemptCalls, login } = movable();
+	await login();
+	server.down = true;
+	for (let i = 0; i < 4; i++) await plugin.fire();
+	server.down = false;
+	server.status = "complete";
+	await plugin.fire();
+	assert.equal(attemptCalls("GET").length, 5);
+	assert.ok(plugin.texts().includes("Вход выполнен."));
+
+	const lost = movable();
+	await lost.login();
+	lost.server.down = true;
+	for (let i = 0; i < 5; i++) await lost.plugin.fire();
+	assert.equal(lost.plugin.timers.size, 0);
 });
 
 test("a redirect pasted after a session change completes the original attempt", async () => {

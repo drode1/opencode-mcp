@@ -26,7 +26,7 @@
 Зависимостей нет, сборка не нужна. Установите версионированный тег выпуска по SSH через CLI OpenCode:
 
 ```bash
-opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
 ```
 
 Та же запись в глобальном `~/.config/opencode/opencode.jsonc`:
@@ -35,7 +35,7 @@ opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.g
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    "git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13"
+    "git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13"
   ]
 }
 ```
@@ -47,8 +47,8 @@ opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.g
 Переключите плагин на предыдущий тег выпуска по SSH:
 
 ```bash
-opencode plugin remove 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
-opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.12'
+opencode plugin remove 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.12'
 ```
 
 Также можно изменить тег `#vX.Y.Z` в записи `plugins` на предыдущую версию и перезагрузить OpenCode. Для полного удаления выполните `opencode plugin remove` с установленным `git+ssh` specifier вместо ручного удаления файлов.

@@ -2,6 +2,7 @@ const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
 const POLL_MS = 500;
+const POLL_FAILURES = 5;
 const ATTEMPT_LIMIT_MS = 5 * 60 * 1000;
 const KNOWN_STATUSES = new Set(["connected", "pending", "needs_auth", "failed", "disabled"]);
 
@@ -359,6 +360,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			const response = await request(session, "GET", attemptPath(attempt), undefined, attempt.scope);
 			const data = response && response.ok ? response.json?.data : undefined;
 			if (!data) throw Error("attempt status unavailable");
+			attempt.failedPolls = 0;
 			if (data.paste === true) attempt.paste = true;
 			const status = typeof data.status === "string" ? data.status : "pending";
 			if (status === "pending") again = true;
@@ -372,7 +374,10 @@ module.exports = plugin.defineWindow((ctx) => {
 				return;
 			} else await finish(key, session, attempt);
 		} catch {
-			if (attempts.get(key) === attempt) {
+			// One lost answer is no reason to drop a login that the user is finishing in the browser.
+			attempt.failedPolls = (attempt.failedPolls || 0) + 1;
+			if (attempt.status === "pending" && attempt.failedPolls < POLL_FAILURES) again = true;
+			else if (attempts.get(key) === attempt) {
 				attempts.delete(key);
 				notifyAttempt(key, "pollFailed");
 			}
