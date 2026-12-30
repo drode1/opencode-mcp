@@ -11,6 +11,11 @@
 
 Плагин использует только публичный API OpenCode и HTTP API сервера. Своего RPC, запуска CLI и разбора терминального вывода нет. Токены не читаются и не хранятся: значения попытки входа живут в памяти до конца операции.
 
+## Требования
+
+- **OpenCode Desktop 2.6.7 или новее** (контракт GUI 1.23). Серверной части нет.
+- **Разработка:** Node.js и npm.
+
 ## Что делает
 
 - Плашка над композером считает MCP со статусом `connected` в текущей Location. Если подключённых нет, она показывает `0 MCP`, даже когда в списке есть другие серверы. До первого ответа или при недоступной сессии показывается `? MCP`, при ошибке чтения — `! MCP`.
@@ -23,10 +28,10 @@
 
 ## Установка
 
-Зависимостей нет, сборка не нужна. Установите версионированный тег выпуска по SSH через CLI OpenCode:
+Зависимостей для работы нет, сборка не нужна. Установите версионированный тег выпуска по SSH через CLI OpenCode:
 
 ```bash
-opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.1.0'
 ```
 
 Та же запись в глобальном `~/.config/opencode/opencode.jsonc`:
@@ -35,20 +40,20 @@ opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    "git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13"
+    "git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.1.0"
   ]
 }
 ```
 
-Тег `#vX.Y.Z` фиксирует существующий выпуск. OpenCode загружает пакет по существующим SSH-учётным данным Forgejo; используется только этот `git+ssh` URL, без HTTPS, ручного клонирования репозитория и локального каталога плагина. Проверьте установку через `opencode plugin list`, откройте чат и сверьте счётчик с числом `connected` в `opencode-cli mcp list` для той же Location.
+Тег `#vX.Y.Z` фиксирует существующий выпуск. OpenCode загружает пакет по вашему SSH-ключу GitHub; используется только этот `git+ssh` URL, без HTTPS, ручного клонирования репозитория и локального каталога плагина. Проверьте установку через `opencode plugin list`, откройте чат и сверьте счётчик с числом `connected` в `opencode-cli mcp list` для той же Location.
 
 ## Откат
 
 Переключите плагин на предыдущий тег выпуска по SSH:
 
 ```bash
-opencode plugin remove 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
-opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.12'
+opencode plugin remove 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.1.0'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.14'
 ```
 
 Также можно изменить тег `#vX.Y.Z` в записи `plugins` на предыдущую версию и перезагрузить OpenCode. Для полного удаления выполните `opencode plugin remove` с установленным `git+ssh` specifier вместо ручного удаления файлов.
@@ -61,7 +66,14 @@ opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.
 npm run check
 ```
 
-Запускает тесты и сверку версий. Тесты работают на фикстурах: подменяют `@opencode/plugin`, `@opencode/ui` и сервисы OpenCode, реальные запросы не отправляются, токены не используются.
+Запускает проверку типов, тесты и сверку версий. Один раз перед этим выполните `npm ci`. Тесты работают на фикстурах: подменяют `@opencode/plugin`, `@opencode/ui` и сервисы OpenCode, реальные запросы не отправляются, токены не используются.
+
+## Файлы
+
+- `plugins/mcp-auth/plugin.toml`: манифест с версией и контрактом GUI.
+- `plugins/mcp-auth/init.tsx`: плашка, окно, вход и выход.
+- `plugins/mcp-auth/locales/ru.json`, `locales/en.json`: тексты с одинаковым набором ключей.
+- `test/mcp-auth.test.cjs`: тесты на `node:test`.
 
 ## Лицензия
 

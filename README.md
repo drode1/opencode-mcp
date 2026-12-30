@@ -7,9 +7,14 @@
 
 > **Disclaimer.** This is an independent plugin. It is not affiliated with, endorsed by or maintained by the OpenCode project or Anomaly.
 
-A OpenCode Desktop plugin (the OpenCode V2 desktop app): a badge with the number of MCP servers in the current Location, a window with the MCP list, and OAuth sign-in and sign-out.
+An OpenCode Desktop plugin (the OpenCode V2 desktop app): a badge with the number of MCP servers in the current Location, a window with the MCP list, and OAuth sign-in and sign-out.
 
 The plugin uses only the public OpenCode API and the server HTTP API. It has no RPC of its own, does not start a CLI and does not parse terminal output. Tokens are never read or stored: sign-in values live in memory until the operation ends.
+
+## Requirements
+
+- **OpenCode Desktop 2.6.7 or newer** (GUI contract 1.23). There is no server part.
+- **Development:** Node.js and npm.
 
 ## What it does
 
@@ -23,10 +28,10 @@ The plugin uses only the public OpenCode API and the server HTTP API. It has no 
 
 ## Install
 
-No dependencies, no build. Install a versioned release tag over SSH with the OpenCode CLI:
+No runtime dependencies, no build. Install a versioned release tag over SSH with the OpenCode CLI:
 
 ```bash
-opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.1.0'
 ```
 
 The same entry can be placed in the global `~/.config/opencode/opencode.jsonc`:
@@ -35,20 +40,20 @@ The same entry can be placed in the global `~/.config/opencode/opencode.jsonc`:
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    "git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13"
+    "git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.1.0"
   ]
 }
 ```
 
-The `#vX.Y.Z` ref pins an existing release tag. OpenCode fetches the package over the existing Forgejo SSH credentials; use only this `git+ssh` URL, without HTTPS, a manual repository clone or a local plugin directory. Check the configured plugin with `opencode plugin list`, open a chat, and compare the badge count with the `connected` entries in `opencode-cli mcp list` for the same Location.
+The `#vX.Y.Z` ref pins an existing release tag. OpenCode fetches the package with your GitHub SSH key; use only this `git+ssh` URL, without HTTPS, a manual repository clone or a local plugin directory. Check the configured plugin with `opencode plugin list`, open a chat, and compare the badge count with the `connected` entries in `opencode-cli mcp list` for the same Location.
 
 ## Rollback
 
 Roll back to an earlier release tag over SSH:
 
 ```bash
-opencode plugin remove 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.13'
-opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.12'
+opencode plugin remove 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.1.0'
+opencode plugin add 'git+ssh://git@github.com/drode1/opencode-mcp-auth.git#v1.0.14'
 ```
 
 Alternatively change the `#vX.Y.Z` ref in the `plugins` entry to the earlier version and reload OpenCode. To remove the plugin completely, run `opencode plugin remove` with the configured `git+ssh` specifier instead of deleting files by hand.
@@ -65,7 +70,7 @@ Runs the type check, the tests and the version check. Run `npm ci` once before i
 
 ## Files
 
-- `plugins/mcp-auth/plugin.toml`: manifest, contract `1.23`, OpenCode Desktop 2.6.7 or newer.
+- `plugins/mcp-auth/plugin.toml`: manifest with the version and the GUI contract.
 - `plugins/mcp-auth/init.tsx`: badge, window, sign-in and sign-out.
 - `plugins/mcp-auth/locales/ru.json`, `locales/en.json`: texts with the same key set.
 - `test/mcp-auth.test.cjs`: tests on `node:test`.
