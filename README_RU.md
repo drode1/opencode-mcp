@@ -23,36 +23,35 @@
 
 ## Установка
 
-Зависимостей нет, сборка не нужна.
-
-1. Возьмите каталог плагина из выпуска: архив `mcp-auth-opencode-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp-auth/releases) или checkout тега:
-
-   ```bash
-   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
-   ```
-
-2. Скопируйте его в каталог плагинов OpenCode (путь для macOS):
-
-   ```bash
-   mkdir -p "$HOME/Library/Application Support/opencode/plugins"
-   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
-   ```
-
-3. Включите плагин `MCP Auth` в OpenCode и откройте чат. Счётчик должен совпадать с числом строк `connected` в `opencode-cli mcp list` той же Location.
-
-Разовая проверка без установки, из корня репозитория:
+Зависимостей нет, сборка не нужна. Установите версионированный тег выпуска по SSH через CLI OpenCode:
 
 ```bash
-opencode-desktop --plugin-dir "$PWD/plugins/mcp-auth"
+opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
 ```
+
+Та же запись в глобальном `~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13"
+  ]
+}
+```
+
+Тег `#vX.Y.Z` фиксирует существующий выпуск. OpenCode загружает пакет по существующим SSH-учётным данным Forgejo; используется только этот `git+ssh` URL, без HTTPS, ручного клонирования репозитория и локального каталога плагина. Проверьте установку через `opencode plugin list`, откройте чат и сверьте счётчик с числом `connected` в `opencode-cli mcp list` для той же Location.
 
 ## Откат
 
-Отключите плагин `MCP Auth` в OpenCode и удалите его каталог:
+Переключите плагин на предыдущий тег выпуска по SSH:
 
 ```bash
-rm -rf "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
+opencode plugin remove 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.12'
 ```
+
+Также можно изменить тег `#vX.Y.Z` в записи `plugins` на предыдущую версию и перезагрузить OpenCode. Для полного удаления выполните `opencode plugin remove` с установленным `git+ssh` specifier вместо ручного удаления файлов.
 
 Откат не отменяет уже выполненный выход: удалённый credential не восстанавливается. Повторный вход выполняется кнопкой `Auth`.
 

@@ -27,7 +27,7 @@
 
 Все кнопки диалога имеют штатный размер regular (`normal` в OpenCode). При чтении списка «Обновить» показывает loading, при запуске и ожидании OAuth у выбранной строки нет кнопок действий: ход входа показывает блок под списком. Отмена остаётся доступна. После появления ссылки доступны открытие браузера и копирование. Повторное нажатие не создаёт вторую операцию.
 
-Канонический репозиторий - GitHub `drode1/opencode-mcp`. Forgejo `e.remezov/opencode-mcp` получает pull mirror и публикует зеркальную копию GitHub-релиза для пришедших тегов. ID установленного плагина остаётся `mcp-auth`.
+Основной репозиторий - Forgejo `e.remezov/opencode-mcp-auth`. GitHub `drode1/opencode-mcp-auth` публикует зеркало релиза. ID установленного плагина остаётся `mcp-auth`.
 
 ## Протокол входа и выхода
 
@@ -46,7 +46,7 @@
 
 - `plugins/mcp-auth/plugin.toml`: `id = "mcp-auth"`, `name = "MCP Auth"`, `version`, `contract = "1.15"`, `description`. Нет `[[stores]]`. `plugins/mcp-auth/package.json`: `{"type":"commonjs"}`. `init.js`: `module.exports = require("@opencode/plugin").defineWindow(...)`, UI через `require("@opencode/ui")`. `locales/ru.json` и `locales/en.json` с одинаковыми ключами. Кнопки `Auth`, `Unauth` и формат счётчика сохранять в обеих локалях.
 - Корневой `package.json`: `private`, `type: commonjs`, скрипты `test` (`node --test`), `version:check`, `version:bump` и `check`. `exports` содержит только `./gui-experimental` → `./plugins/mcp-auth/plugin.toml`: по нему OpenCode Desktop загружает плагин из git-пакета. `./server` нет, потому что серверного кода нет. `files` включает `plugins/mcp-auth` и `README_RU.md`; runtime-зависимостей и сборки нет: `@opencode/plugin` и `@opencode/ui` даёт хост. Состав npm-пакета проверяет `test/package.test.cjs`. `.deploy` управляет версиями и тегами `vX.Y.Z`, не установкой OpenCode. GitHub job `release-main` выполняет bump, tag и публикацию, а Forgejo job `mirror-release` публикует тот же тег и набор assets без bump. Равенство версий пакета и манифеста проверяет `npm run version:check`.
-- Разовый запуск: `"/Applications/OpenCode Dev.app/Contents/MacOS/opencode-desktop" --plugin-dir "/Users/remezov/Documents/projects/personal-dev/omp/plugins/mcp-auth/plugins/mcp-auth"`. Постоянная установка: скопировать содержимое `plugins/mcp-auth/` в `~/Library/Application Support/opencode/plugins/mcp-auth/`, подтвердить включение в OpenCode. Для копирования pin в `opencode.json` не нужен. Вместо копирования пакет можно добавить в `plugins` как `git+<URL репозитория>#vX.Y.Z` из выпуска, в котором есть `exports`. Откат: отключить плагин и убрать только его установленный каталог. Это не отменяет logout.
+- Установка только по `git+ssh`: `opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#vX.Y.Z'` или та же запись в `plugins` глобального `~/.config/opencode/opencode.json(c)`. Тег `#vX.Y.Z` фиксирует выпуск; `git+ssh` использует существующие SSH-учётные данные Forgejo. Ручное клонирование, локальный каталог плагина, HTTPS и разовый запуск не используются. Откат: `opencode plugin remove` текущего spec и `opencode plugin add` предыдущего тега по `git+ssh` либо смена тега в `plugins`; полное удаление — `opencode plugin remove` без удаления каталога вручную. Откат не отменяет logout.
 
 ## Приёмка и решения оператора
 

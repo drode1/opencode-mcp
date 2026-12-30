@@ -23,36 +23,35 @@ The plugin uses only the public OpenCode API and the server HTTP API. It has no 
 
 ## Install
 
-No dependencies, no build.
-
-1. Get the plugin directory of a release, either the `mcp-auth-opencode-plugin-vX.Y.Z.zip` asset from [Releases](https://github.com/drode1/opencode-mcp-auth/releases) or a checkout of the tag:
-
-   ```bash
-   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
-   ```
-
-2. Copy it into the OpenCode plugins directory (macOS path shown):
-
-   ```bash
-   mkdir -p "$HOME/Library/Application Support/opencode/plugins"
-   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
-   ```
-
-3. Enable `MCP Auth` in OpenCode and open a chat. The badge count should match the entries with `connected` status in `opencode-cli mcp list` for the same Location.
-
-One-off check without installing, from the repository root:
+No dependencies, no build. Install a versioned release tag over SSH with the OpenCode CLI:
 
 ```bash
-opencode-desktop --plugin-dir "$PWD/plugins/mcp-auth"
+opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
 ```
+
+The same entry can be placed in the global `~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13"
+  ]
+}
+```
+
+The `#vX.Y.Z` ref pins an existing release tag. OpenCode fetches the package over the existing Forgejo SSH credentials; use only this `git+ssh` URL, without HTTPS, a manual repository clone or a local plugin directory. Check the configured plugin with `opencode plugin list`, open a chat, and compare the badge count with the `connected` entries in `opencode-cli mcp list` for the same Location.
 
 ## Rollback
 
-Disable `MCP Auth` in OpenCode and delete its directory:
+Roll back to an earlier release tag over SSH:
 
 ```bash
-rm -rf "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
+opencode plugin remove 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.13'
+opencode plugin add 'git+ssh://git@git.eremezov.ru/e.remezov/opencode-mcp-auth.git#v1.0.12'
 ```
+
+Alternatively change the `#vX.Y.Z` ref in the `plugins` entry to the earlier version and reload OpenCode. To remove the plugin completely, run `opencode plugin remove` with the configured `git+ssh` specifier instead of deleting files by hand.
 
 Rolling back does not undo a sign-out you already did: the deleted credential is not restored. Use `Auth` to sign in again.
 
