@@ -9,7 +9,7 @@
 
 Плагин OpenCode Desktop: плашка со счётчиком MCP текущей Location, окно со списком MCP и вход или выход по OAuth.
 
-Плагин использует только публичный API OpenCode и HTTP API сервера. Тонкий JavaScript-адаптер отвечает за callbacks хоста, HTTP-запросы и регистрацию UI; Rust выполняет разрешение строк, проверку URL и переходы OAuth-состояний через упакованный построчный sidecar по stdio. Серверный RPC не регистрируется, CLI не запускается и вывод терминала не разбирается. Токены не читаются и не хранятся: значения попытки входа живут в памяти до конца операции.
+Плагин использует только публичный API OpenCode и HTTP API сервера. Своего RPC, запуска CLI и разбора терминального вывода нет. Токены не читаются и не хранятся: значения попытки входа живут в памяти до конца операции.
 
 ## Что делает
 
@@ -23,20 +23,19 @@
 
 ## Установка
 
-Для архива плагина из выпуска runtime-зависимости и сборка не нужны. Архив содержит Rust sidecar для macOS arm64/x64 и Linux arm64/x64; в checkout исходников сгенерированных бинарников нет.
+Зависимостей нет, сборка не нужна.
 
-1. Возьмите архив `mcp-auth-opencode-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp-auth/releases):
+1. Возьмите каталог плагина из выпуска: архив `mcp-auth-opencode-plugin-vX.Y.Z.zip` в [Releases](https://github.com/drode1/opencode-mcp-auth/releases) или checkout тега:
 
    ```bash
-   curl -L -o mcp-auth.zip https://github.com/drode1/opencode-mcp-auth/releases/download/vX.Y.Z/mcp-auth-opencode-plugin-vX.Y.Z.zip
-   unzip mcp-auth.zip
+   git clone --branch vX.Y.Z --depth 1 https://github.com/drode1/opencode-mcp-auth.git
    ```
 
 2. Скопируйте его в каталог плагинов OpenCode (путь для macOS):
 
    ```bash
    mkdir -p "$HOME/Library/Application Support/opencode/plugins"
-   cp -R mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
+   cp -R opencode-mcp-auth/plugins/mcp-auth "$HOME/Library/Application Support/opencode/plugins/mcp-auth"
    ```
 
 3. Включите плагин `MCP Auth` в OpenCode и откройте чат. Счётчик должен совпадать с числом строк `connected` в `opencode-cli mcp list` той же Location.
