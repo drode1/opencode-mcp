@@ -1,12 +1,11 @@
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { runInNewContext } = require("node:vm");
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { loadGui } = require("./gui-module.mjs");
 
 const root = join(__dirname, "..");
 const pluginDir = join(root, "plugins", "mcp-auth");
-const source = readFileSync(join(pluginDir, "init.js"), "utf8");
 
 const ui = {
 	iconButton: (props) => ({kind:"iconButton",props}),
@@ -107,35 +106,19 @@ function create(options = {}) {
 			CopyText: (text) => copied.push(text),
 		},
 	};
-	const module = { exports: {} };
-	runInNewContext(
-		source,
-		{
-			module,
-			console: {
-				log: (...args) => logs.push(args),
-				warn: (...args) => logs.push(args),
-				error: (...args) => logs.push(args),
-				info: (...args) => logs.push(args),
-			},
-			require: (id) => {
-				if (id === "@opencode/plugin") return { defineWindow: (fn) => fn };
-				if (id === "@opencode/ui") return ui;
-				throw new Error(`Unknown module: ${id}`);
-			},
-			setTimeout: (fn, ms) => {
-				const id = ++sequence;
-				timers.set(id, { fn, ms });
-				return id;
-			},
-			clearTimeout: (id) => {
-				timers.delete(id);
-			},
-			URL,
+	const log = (...args) => logs.push(args);
+	const setup = loadGui("init", { "@opencode/plugin": { defineWindow: (fn) => fn }, "@opencode/ui": ui }, {
+		console: { log, warn: log, error: log, info: log },
+		setTimeout: (fn, ms) => {
+			const id = ++sequence;
+			timers.set(id, { fn, ms });
+			return id;
 		},
-		{ filename: join(pluginDir, "init.js") },
-	);
-	const setup = module.exports;
+		clearTimeout: (id) => {
+			timers.delete(id);
+		},
+		URL,
+	});
 	setup({
 		GetService: (name) => {
 			if (!(name in services)) throw new Error(`Unknown service: ${name}`);
@@ -174,10 +157,10 @@ function create(options = {}) {
 		},
 		setSession: (next) => sessionsById.set(next.id, next),
 		setComposerDirectory: (directory) => { options.composerDirectory = directory; },
-		emitSessionChanged: (id) => sessionChanged.emit(sessionsById.get(id) ?? id),
+		emitSessionChanged: (id) => sessionChanged.emit(sessionsById.get(id) ?? { id }),
 		emitRoutedChanged: (id) => {
 			renderedSessionId = id;
-			routedChanged.emit({ sessionId: id });
+			routedChanged.emit(sessionsById.get(id) ?? { id });
 		},
 		emitConnected: (...args) => connected.emit(...args),
 		emitServerEvent: (type, event = {}) => {

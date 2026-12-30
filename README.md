@@ -61,12 +61,12 @@ Rolling back does not undo a sign-out you already did: the deleted credential is
 npm run check
 ```
 
-Runs the tests and the version check. Tests use fixtures that replace `@opencode/plugin`, `@opencode/ui` and OpenCode services; no real requests are sent and no tokens are used.
+Runs the type check, the tests and the version check. Run `npm ci` once before it. Tests use fixtures that replace `@opencode/plugin`, `@opencode/ui` and OpenCode services; no real requests are sent and no tokens are used.
 
 ## Files
 
-- `plugins/mcp-auth/plugin.toml`: manifest, contract `1.15`.
-- `plugins/mcp-auth/init.js`: badge, window, sign-in and sign-out.
+- `plugins/mcp-auth/plugin.toml`: manifest, contract `1.23`, OpenCode Desktop 2.6.7 or newer.
+- `plugins/mcp-auth/init.tsx`: badge, window, sign-in and sign-out.
 - `plugins/mcp-auth/locales/ru.json`, `locales/en.json`: texts with the same key set.
 - `test/mcp-auth.test.cjs`: tests on `node:test`.
 

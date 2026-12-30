@@ -1,52 +1,121 @@
-const plugin = require("@opencode/plugin");
-const ui = require("@opencode/ui");
+import plugin from "@opencode/plugin";
 
 const POLL_MS = 500;
 const POLL_FAILURES = 5;
 const ATTEMPT_LIMIT_MS = 5 * 60 * 1000;
 const KNOWN_STATUSES = new Set(["connected", "pending", "needs_auth", "failed", "disabled"]);
 
-module.exports = plugin.defineWindow((ctx) => {
+/** The app has `URL`, its types don't declare it. */
+declare const URL: new (input: string) => { href: string; protocol: string; hostname: string };
+
+type Scope = Pick<ServerRequestOptions, "server" | "directory">;
+
+/** `/api/mcp` and `/api/integration`, as far as the window reads them. */
+interface McpStatus {
+	status?: string;
+	error?: string | { message?: string };
+	message?: string;
+}
+interface Mcp {
+	name?: string;
+	integrationID?: string;
+	status?: McpStatus;
+}
+interface Integration {
+	id?: string;
+	methods?: { id?: string; type?: string; form?: unknown }[];
+	connections?: { id?: string; type?: string; method?: string; label?: string }[];
+}
+
+interface Row {
+	name: string;
+	status: string;
+	integrationID: string | null;
+	methodID: string | null;
+	credentialID: string | null;
+	label: string | null;
+	action: "auth" | "unauth" | null;
+	reason: string | null;
+}
+
+/** What is known about the MCP servers of one server and folder. */
+interface ListState {
+	key: string;
+	scope: Scope;
+	loading: boolean;
+	error: boolean;
+	rows: Row[] | null;
+	started: boolean;
+	refreshAgain: boolean;
+	notice: string | null;
+	pending: Promise<Row[] | null>;
+}
+
+interface Attempt {
+	key: string;
+	scope: Scope;
+	session: Session;
+	integrationID: string;
+	methodID: string | null;
+	label: string | null;
+	attemptID: string | null;
+	url: string;
+	domain: string;
+	mode: "auto" | "code";
+	paste: boolean;
+	startedAt: number;
+	status: "starting" | "pending" | "completing" | "done";
+	inflight: boolean;
+	failedPolls: number;
+	timer: number | null;
+}
+
+/** Older servers put the folder in the event's `location` or `properties`. */
+type LocatedEvent = Partial<ServerEvent> & {
+	location?: string | { directory?: string };
+	properties?: { directory?: string; location?: { directory?: string } };
+};
+
+export default plugin.defineWindow((ctx) => {
 	const i18n = ctx.GetService("I18n");
 	const dialogs = ctx.GetService("Dialog");
 	const sessions = ctx.GetService("Sessions");
 	const server = ctx.GetService("Server");
 	const system = ctx.GetService("System");
 	const composer = ctx.GetService("Composer");
-	const states = new Map();
-	const attempts = new Map();
-	let activeSessionId = null;
-	let activeScopeKey = null;
-	let lastRoutedSessionId = null;
-	let lastRoutedScopeKey = null;
+	const states = new Map<string, ListState>();
+	const attempts = new Map<string, Attempt>();
+	let activeSessionId: string | null = null;
+	let activeScopeKey: string | null = null;
+	let lastRoutedSessionId: string | null = null;
+	let lastRoutedScopeKey: string | null = null;
 	let counterRefreshQueued = false;
 
-	function tr(key, args) {
-		const text = i18n.T(key, args);
-		const value = typeof text === "string" ? text : key;
+	function tr(key: string, args?: Record<string, string | number>) {
+		const value = i18n.T(key, args);
 		if (!args) return value;
-		return value.replace(/\{\{(\w+)\}\}/g, (all, name) =>
+		return value.replace(/\{\{(\w+)\}\}/g, (all, name: string) =>
 			args[name] === undefined || args[name] === null
 				? all
 				: String(args[name]),
 		);
 	}
 
-	const scopeOf = (session) => {
+	const scopeOf = (session: Session): Scope => {
 		const directory = composer.Directory() || session.directory;
 		return {
 			...(session.serverId ? { server: session.serverId } : {}),
 			...(directory ? { directory } : {}),
 		};
 	};
-	const scopeKey = (session) => JSON.stringify(scopeOf(session));
-	const integrationPath = (integrationID) =>
+	const scopeKey = (session: Session) => JSON.stringify(scopeOf(session));
+	const integrationPath = (integrationID: string) =>
 		`/api/integration/${server.EncodeUri(integrationID)}`;
-	const attemptPath = ({ integrationID, attemptID }) =>
-		`${integrationPath(integrationID)}/connect/oauth/${server.EncodeUri(attemptID)}`;
-	const button = (props) => ui.button({ size: "normal", h: 31, ...props });
+	const attemptPath = ({ integrationID, attemptID }: Pick<Attempt, "integrationID" | "attemptID">) =>
+		`${integrationPath(integrationID)}/connect/oauth/${server.EncodeUri(attemptID ?? "")}`;
+	const Button = (props: UiButtonProps) => <button size="normal" h={31} {...props} />;
 
-	async function request(session, method, path, body, scope = scopeOf(session)) {
+	async function request(session: Session, method: HttpMethod, path: string, body?: unknown, scope = scopeOf(session)) {
 		try {
 			return await server.RequestAsync(method, path, body, scope);
 		} catch {
@@ -54,7 +123,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 	}
 
-	function ensureState(session) {
+	function ensureState(session: Session): ListState {
 		const key = scopeKey(session);
 		let state = states.get(key);
 		if (!state) {
@@ -67,13 +136,14 @@ module.exports = plugin.defineWindow((ctx) => {
 				started: false,
 				refreshAgain: false,
 				notice: null,
+				pending: Promise.resolve(null),
 			};
 			states.set(key, state);
 		}
 		return state;
 	}
 
-	function stateFor(session) {
+	function stateFor(session: Session): ListState {
 		const state = ensureState(session);
 		if (!state.started) {
 			state.started = true;
@@ -82,13 +152,13 @@ module.exports = plugin.defineWindow((ctx) => {
 		return state;
 	}
 
-	function requestLists(session, state, force = false) {
+	function requestLists(session: Session, state: ListState, force = false): Promise<Row[] | null> {
 		if (state.loading) {
 			if (force) state.refreshAgain = true;
 			return state.pending;
 		}
 		state.loading = true;
-		const pending = readRows(session, state.scope).then((rows) => {
+		const pending = readRows(session, state.scope).then((rows): Row[] | null => {
 			state.rows = rows;
 			state.error = false;
 			return rows;
@@ -110,11 +180,11 @@ module.exports = plugin.defineWindow((ctx) => {
 		return state.pending;
 	}
 
-	function refreshLists(session) {
+	function refreshLists(session: Session) {
 		return requestLists(session, ensureState(session), true);
 	}
 
-	async function readRows(session, scope) {
+	async function readRows(session: Session, scope: Scope): Promise<Row[]> {
 		const [mcps, integrations] = await Promise.all([
 			request(session, "GET", "/api/mcp", undefined, scope),
 			request(session, "GET", "/api/integration", undefined, scope),
@@ -126,12 +196,12 @@ module.exports = plugin.defineWindow((ctx) => {
 		return resolveRows(mcps.json.data, integrations.json.data);
 	}
 
-	function resolveRows(mcps, integrations) {
-		const byId = new Map();
+	function resolveRows(mcps: Mcp[], integrations: Integration[]): Row[] {
+		const byId = new Map<string, Integration>();
 		for (const integration of integrations)
 			if (integration && typeof integration.id === "string")
 				byId.set(integration.id, integration);
-		const perIntegration = new Map();
+		const perIntegration = new Map<string, number>();
 		for (const mcp of mcps) {
 			const id = mcp && typeof mcp.integrationID === "string" ? mcp.integrationID : null;
 			if (id) perIntegration.set(id, (perIntegration.get(id) || 0) + 1);
@@ -144,7 +214,7 @@ module.exports = plugin.defineWindow((ctx) => {
 					: "unknown";
 			const integrationID =
 				mcp && typeof mcp.integrationID === "string" ? mcp.integrationID : null;
-			const row = {
+			const row: Row = {
 				name,
 				status,
 				integrationID,
@@ -154,11 +224,9 @@ module.exports = plugin.defineWindow((ctx) => {
 				action: null,
 				reason: null,
 			};
-			if (!integrationID || !byId.has(integrationID))
-				return row;
-			if ((perIntegration.get(integrationID) || 0) > 1)
-				return row;
-			const integration = byId.get(integrationID);
+			const integration = integrationID ? byId.get(integrationID) : undefined;
+			if (!integrationID || !integration) return row;
+			if ((perIntegration.get(integrationID) || 0) > 1) return row;
 			const methods = Array.isArray(integration.methods) ? integration.methods : [];
 			const oauth = methods.filter((method) => method && method.type === "oauth");
 			if (oauth.length !== 1 || methods.length !== 1) return row;
@@ -180,16 +248,15 @@ module.exports = plugin.defineWindow((ctx) => {
 				return row;
 			if (status === "disabled") return row;
 			if (!KNOWN_STATUSES.has(status)) row.reason = "reasonUnknown";
-			if (status === "failed") row.reason = failureReason(mcp.status);
+			if (status === "failed") row.reason = failureReason(mcp.status ?? {});
 			if (status === "schema_error") row.reason = "schema";
-			if (status === "needs_auth" && (mcp.status.error || mcp.status.message)) {
+			if (status === "needs_auth" && mcp.status && (mcp.status.error || mcp.status.message)) {
 				const reason = failureReason(mcp.status);
 				if (reason !== "reasonFailed") row.reason = reason;
 			}
 			const credential = credentials[0];
-			if (credential && typeof credential.id !== "string")
-				return row;
 			if (credential) {
+				if (typeof credential.id !== "string") return row;
 				return {
 					...row,
 					methodID,
@@ -202,7 +269,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		});
 	}
 
-	function targetOf(raw) {
+	function targetOf(raw: unknown) {
 		if (typeof raw !== "string") return null;
 		let target;
 		try {
@@ -214,26 +281,27 @@ module.exports = plugin.defineWindow((ctx) => {
 		return target;
 	}
 
-	function notify(session, key) {
+	function notify(session: Session, key: string) {
 		stateFor(session).notice = key;
 	}
 
-	function clearTimer(attempt) {
+	function clearTimer(attempt: Attempt) {
 		if (attempt.timer !== null) {
 			clearTimeout(attempt.timer);
 			attempt.timer = null;
 		}
 	}
 
-	async function discard(session, attempt) {
+	async function discard(session: Session, attempt: Pick<Attempt, "integrationID" | "attemptID" | "scope">) {
 		await request(session, "DELETE", attemptPath(attempt), undefined, attempt.scope);
 	}
 
-	function notifyAttempt(key, noticeKey) {
-		states.get(key).notice = noticeKey;
+	function notifyAttempt(key: string, noticeKey: string) {
+		const state = states.get(key);
+		if (state) state.notice = noticeKey;
 	}
 
-	function schedule(key, session, attempt) {
+	function schedule(key: string, session: Session, attempt: Attempt) {
 		if (attempt.timer !== null) return;
 		attempt.timer = setTimeout(() => {
 			attempt.timer = null;
@@ -241,14 +309,14 @@ module.exports = plugin.defineWindow((ctx) => {
 		}, POLL_MS);
 	}
 
-	async function readStatus(session, attempt) {
+	async function readStatus(session: Session, attempt: Attempt): Promise<string | null> {
 		if (!attempt.attemptID) return null;
 		const response = await request(session, "GET", attemptPath(attempt), undefined, attempt.scope);
 		const data = response && response.ok ? response.json?.data : undefined;
 		return data && typeof data.status === "string" ? data.status : null;
 	}
 
-	function openBrowser(attempt) {
+	function openBrowser(attempt: Attempt) {
 		try {
 			system.OpenExternal(attempt.url);
 		} catch {
@@ -256,13 +324,14 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 	}
 
-	async function startAuth(session, row) {
+	async function startAuth(session: Session, row: Row) {
+		if (!row.integrationID) return;
 		const scope = scopeOf(session);
 		const key = JSON.stringify(scope);
 		if (attempts.has(key)) return;
 		const state = stateFor(session);
 		state.notice = null;
-		const attempt = {
+		const attempt: Attempt = {
 			key,
 			scope,
 			session,
@@ -277,6 +346,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			startedAt: system.Now(),
 			status: "starting",
 			inflight: false,
+			failedPolls: 0,
 			timer: null,
 		};
 		attempts.set(key, attempt);
@@ -289,7 +359,7 @@ module.exports = plugin.defineWindow((ctx) => {
 				candidate.name === row.name,
 		);
 		if (
-			!current ||
+			!current?.integrationID ||
 			current.action !== row.action ||
 			current.methodID !== row.methodID
 		) {
@@ -301,7 +371,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		attempt.integrationID = current.integrationID;
 		attempt.methodID = current.methodID;
 		attempt.label = current.label;
-		const body = { methodID: current.methodID };
+		const body: { methodID: string | null; label?: string } = { methodID: current.methodID };
 		if (current.label) body.label = current.label;
 		const response = await request(
 			session,
@@ -343,7 +413,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (mode === "auto") schedule(key, session, attempt);
 	}
 
-	async function poll(key, session, attempt) {
+	async function poll(key: string, session: Session, attempt: Attempt) {
 		if (
 			attempts.get(key) !== attempt ||
 			attempt.status !== "pending" ||
@@ -375,7 +445,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			} else await finish(key, session, attempt);
 		} catch {
 			// One lost answer is no reason to drop a login that the user is finishing in the browser.
-			attempt.failedPolls = (attempt.failedPolls || 0) + 1;
+			attempt.failedPolls = attempt.failedPolls + 1;
 			if (attempt.status === "pending" && attempt.failedPolls < POLL_FAILURES) again = true;
 			else if (attempts.get(key) === attempt) {
 				attempts.delete(key);
@@ -389,7 +459,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 	}
 
-	async function stop(key, session, attempt, noticeKey) {
+	async function stop(key: string, session: Session, attempt: Attempt, noticeKey: string | null) {
 		clearTimer(attempt);
 		if (attempts.get(key) === attempt) attempts.delete(key);
 		if (attempt.attemptID) await discard(session, attempt);
@@ -397,17 +467,17 @@ module.exports = plugin.defineWindow((ctx) => {
 		dialog.Refresh();
 	}
 
-	async function finish(key, session, attempt) {
+	async function finish(key: string, session: Session, attempt: Attempt) {
 		clearTimer(attempt);
 		attempt.status = "done";
-		await requestLists(session, states.get(key), true);
+		await requestLists(session, states.get(key) ?? stateFor(session), true);
 		if (attempts.get(key) !== attempt) return;
 		attempts.delete(key);
 		notifyAttempt(key, "attemptDone");
 		dialog.Refresh();
 	}
 
-	async function submit(key, session, attempt, code) {
+	async function submit(key: string, session: Session, attempt: Attempt, code: string) {
 		if (
 			attempts.get(key) !== attempt ||
 			!attempt.attemptID ||
@@ -449,7 +519,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		await finish(key, session, attempt);
 	}
 
-	async function pasteCode(session, attempt) {
+	async function pasteCode(session: Session, attempt: Attempt) {
 		const value = await dialogs.PromptAsync({
 			title: tr("pasteTitle"),
 			body: tr("pasteBody"),
@@ -459,17 +529,17 @@ module.exports = plugin.defineWindow((ctx) => {
 			secret: true,
 		});
 		if (value === null || value === undefined) return;
-		const code = String(value).trim();
+		const code = value.trim();
 		if (!code) return;
 		await submit(attempt.key, session, attempt, code);
 	}
 
-	function cancelAttempt(attempt) {
+	function cancelAttempt(attempt: Attempt) {
 		if (attempts.get(attempt.key) === attempt)
 			void stop(attempt.key, attempt.session, attempt, null);
 	}
 
-	async function signOut(session, row) {
+	async function signOut(session: Session, row: Row) {
 		const confirmed = await dialogs.ConfirmAsync({
 			title: tr("unauthTitle"),
 			body: tr("unauthBody", { name: row.name }),
@@ -497,7 +567,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		await request(
 			session,
 			"DELETE",
-			`/api/credential/${server.EncodeUri(row.credentialID)}`,
+			`/api/credential/${server.EncodeUri(row.credentialID ?? "")}`,
 		);
 		const updated = await refreshLists(session);
 		const kept = !updated || updated.some(
@@ -507,7 +577,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		dialog.Refresh();
 	}
 
-	const open = (sessionId) => {
+	const open = (sessionId: string) => {
 		activeSessionId = sessionId;
 		const session = sessions.Get(sessionId);
 		if (session) {
@@ -557,50 +627,42 @@ module.exports = plugin.defineWindow((ctx) => {
 		run: ({ sessionId }) => open(sessionId),
 	});
 
-	function rowNode(view, session, row, index) {
-		const controls = [];
+	function rowNode(view: View, session: Session, row: Row, index: number) {
 		const attempt = attempts.get(scopeKey(session));
 		const ready = row.action === "unauth";
-		const error = row.reason;
-		const hint = tr(error ? row.reason : ready ? "authorized" : "required");
+		const hint = tr(row.reason ?? (ready ? "authorized" : "required"));
+		const tone = row.reason ? "danger" : ready ? "success" : "warning";
 		const busy = !!attempt && attempt.integrationID === row.integrationID;
-		if (ready && !busy)
-			controls.push(button({
-				text: tr("unauth"),
-				variant: "danger",
-				disabled: !!attempt,
-				onPress: view.Handler(() => signOut(session, row)),
-			}));
-		if (row.action && !busy)
-			controls.push(ui.row({ radius: 7, fill: "accent-subtle", border: "border-weak" }, [
-				button({
-					text: tr(ready ? "reauth" : "auth"),
-					variant: "ghost",
-					disabled: !!attempt,
-					onPress: view.Handler(() => startAuth(session, row)),
-				}),
-			]));
-		return ui.row({
-			w: "full", gap: 7, align: "center", shrink: false, px: 9, py: 8,
-			radius: 8, border: "border-weak", fill: index % 2 ? "surface-2" : "surface-1",
-		}, [
-			ui.text(row.name, { size: 14, weight: "medium", color: "text-strong", wrap: true, shrink: true, minW: 0 }),
-			row.action && ui.row({
-				focusable: true, label: hint, help: hint, shrink: false,
-				w: 21, h: 21, radius: 6, align: "center", justify: "center",
-				fill: error ? "status-danger-bg" : ready ? "status-success-bg" : "status-warning-bg",
-			}, [
-				ui.icon(error ? "mcp-status-error" : ready ? "mcp-status-ready" : "mcp-status-out", {
-					size: 14, color: error ? "status-danger" : ready ? "status-success" : "status-warning",
-				}),
-			]),
-			ui.spacer(),
-			...controls,
-		]);
+		return (
+			<row w="full" gap={7} align="center" shrink={false} px={9} py={8} radius={8}
+				border="border-weak" fill={index % 2 ? "surface-2" : "surface-1"}>
+				<text size={14} weight="medium" color="text-strong" wrap shrink minW={0}>{row.name}</text>
+				{row.action && (
+					<row focusable label={hint} help={hint} shrink={false} w={21} h={21} radius={6}
+						align="center" justify="center" fill={`status-${tone}-bg`}>
+						<icon size={14} color={`status-${tone}`}>
+							{row.reason ? "mcp-status-error" : ready ? "mcp-status-ready" : "mcp-status-out"}
+						</icon>
+					</row>
+				)}
+				<spacer />
+				{ready && !busy && (
+					<Button text={tr("unauth")} variant="danger" disabled={!!attempt}
+						onPress={view.Handler(() => signOut(session, row))} />
+				)}
+				{row.action && !busy && (
+					<row radius={7} fill="accent-subtle" border="border-weak">
+						<Button text={tr(ready ? "reauth" : "auth")} variant="ghost" disabled={!!attempt}
+							onPress={view.Handler(() => startAuth(session, row))} />
+					</row>
+				)}
+			</row>
+		);
 	}
 
-	function failureReason(status) {
-		const detail = String(status.error?.message ?? status.error ?? status.message ?? "");
+	function failureReason(status: McpStatus) {
+		const error = typeof status.error === "object" ? status.error?.message : status.error;
+		const detail = String(error ?? status.message ?? "");
 		if (/expired|invalid_grant/i.test(detail)) return "expired";
 		if (/timeout|timed out/i.test(detail)) return "timeout";
 		if (/enotfound|eai_again/i.test(detail)) return "dns";
@@ -609,44 +671,27 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (/certificate|tls/i.test(detail)) return "certificate";
 		return "reasonFailed";
 	}
-	function attemptNode(view, session, attempt) {
-		const nodes = [];
-		const controls = [];
-		if (attempt.url) {
-			nodes.push(
-				ui.text(tr("attemptDomain", { domain: attempt.domain }), {
-					size: 14.52,
-					weight: "semibold",
-				}),
-			);
-			if (attempt.status !== "done")
-				nodes.push(ui.text(tr("attemptPending"), { size: 12 }));
-			controls.push(
-				button({
-					text: tr("openBrowser"),
-					onPress: view.Handler(() => openBrowser(attempt)),
-				}),
-				button({
-					text: tr("copyLink"),
-					onPress: view.Handler(() => system.CopyText(attempt.url)),
-				}),
-			);
-			if (attempt.paste || attempt.mode === "code")
-				controls.push(
-					button({
-						text: tr("paste"),
-						onPress: view.Handler(() => pasteCode(session, attempt)),
-					}),
-				);
-		} else nodes.push(ui.text(tr("attemptStarting"), { size: 12 }));
-		controls.push(
-			button({
-				text: tr("cancel"),
-				onPress: view.Handler(() => cancelAttempt(attempt)),
-			}),
+
+	function attemptNode(view: View, session: Session, attempt: Attempt) {
+		const started = !!attempt.url;
+		return (
+			<col w="full" gap={6} shrink={false}>
+				{started ? (
+					<text size={14.52} weight="semibold">{tr("attemptDomain", { domain: attempt.domain })}</text>
+				) : (
+					<text size={12}>{tr("attemptStarting")}</text>
+				)}
+				{started && attempt.status !== "done" && <text size={12}>{tr("attemptPending")}</text>}
+				<row gap={8} align="center" wrap shrink={false}>
+					{started && <Button text={tr("openBrowser")} onPress={view.Handler(() => openBrowser(attempt))} />}
+					{started && <Button text={tr("copyLink")} onPress={view.Handler(() => system.CopyText(attempt.url))} />}
+					{started && (attempt.paste || attempt.mode === "code") && (
+						<Button text={tr("paste")} onPress={view.Handler(() => pasteCode(session, attempt))} />
+					)}
+					<Button text={tr("cancel")} onPress={view.Handler(() => cancelAttempt(attempt))} />
+				</row>
+			</col>
 		);
-		nodes.push(ui.row({ gap: 8, align: "center", wrap: true, shrink: false }, controls));
-		return ui.col({ w: "full", gap: 6, shrink: false }, nodes);
 	}
 
 	function cancelAll() {
@@ -662,78 +707,58 @@ module.exports = plugin.defineWindow((ctx) => {
 		onDismiss: cancelAll,
 		render: (view, props) => {
 			const session = sessions.Get(props?.data?.sessionId);
-			const header = ui.row({ align: "center", gap: 7, px: 12, py: 10, shrink: false }, [
-				ui.icon("mcp-plug", { size: 17, color: "icon-strong" }),
-				ui.text(tr("title"), { size: 17, weight: "semibold", color: "text-strong", grow: 1, role: "heading" }),
-				ui.iconButton({ icon: "close", label: tr("close"), size: "small", variant: "ghost", color: "icon-strong",
-					onPress: view.Handler(() => {
-						cancelAll();
-						dialogs.Close();
-					}),
-				}),
-			]);
+			const header = (
+				<row align="center" gap={7} px={12} py={10} shrink={false}>
+					<icon size={17} color="icon-strong">mcp-plug</icon>
+					<text size={17} weight="semibold" color="text-strong" grow={1} role="heading">{tr("title")}</text>
+					<iconButton icon="close" label={tr("close")} size="small" variant="ghost" color="icon-strong"
+						onPress={view.Handler(() => {
+							cancelAll();
+							dialogs.Close();
+						})} />
+				</row>
+			);
 			if (!session)
-				return ui.col({ w: "full", gap: 8, px: 16, py: 8 }, [
-					header,
-					ui.text(tr("missing"), { size: 14.52 }),
-				]);
+				return (
+					<col w="full" gap={8} px={16} py={8}>
+						{header}
+						<text size={14.52}>{tr("missing")}</text>
+					</col>
+				);
 			const state = stateFor(session);
 			const attempt = attempts.get(scopeKey(session));
-			const body = [];
-			if (state.notice) body.push(ui.text(tr(state.notice), { size: 12 }));
-			if (!state.rows && state.loading)
-				body.push(
-					ui.row({ gap: 8, align: "center" }, [
-						ui.loader({ w: 16, h: 16 }),
-						ui.text(tr("loading"), { size: 14.52 }),
-					]),
-				);
-			else if (!state.rows && state.error)
-				body.push(ui.text(tr("error"), { size: 14.52 }));
-			else if (state.rows && state.rows.length === 0)
-				body.push(
-					ui.text(
-						tr("empty", {
-							dir: composer.Directory() || session.directory || "?",
-						}),
-						{ size: 14.52, wrap: true },
-					),
-				);
-			if (state.rows)
-				state.rows.forEach((row, index) => body.push(rowNode(view, session, row, index)));
-			if (attempt) body.push(attemptNode(view, session, attempt));
-			const footer = ui.row(
-				{ justify: "end", shrink: false, gap: 8, px: 12, py: 10 },
-				[
-					button({
-						text: tr("refresh"),
-						loading: state.loading,
-						onPress: view.Handler(() => {
-							const current = stateFor(session);
-							current.notice = null;
-							const pending = requestLists(session, current, true);
-							dialog.Refresh();
-							return pending;
-						}),
-					}),
-				],
+			const refresh = view.Handler(() => {
+				const current = stateFor(session);
+				current.notice = null;
+				const pending = requestLists(session, current, true);
+				dialog.Refresh();
+				return pending;
+			});
+			return (
+				<col w="full">
+					{header}
+					<col scrollY maxH={360} shrink minH={0} px={12} py={8} gap={6}>
+						{state.notice && <text size={12}>{tr(state.notice)}</text>}
+						{!state.rows && state.loading && (
+							<row gap={8} align="center">
+								<loader w={16} h={16} />
+								<text size={14.52}>{tr("loading")}</text>
+							</row>
+						)}
+						{!state.rows && !state.loading && state.error && <text size={14.52}>{tr("error")}</text>}
+						{state.rows?.length === 0 && (
+							<text size={14.52} wrap>
+								{tr("empty", { dir: composer.Directory() || session.directory || "?" })}
+							</text>
+						)}
+						{state.rows?.map((row, index) => rowNode(view, session, row, index))}
+						{attempt && attemptNode(view, session, attempt)}
+					</col>
+					<row justify="end" shrink={false} gap={8} px={12} py={10}>
+						<Button text={tr("refresh")} loading={state.loading} onPress={refresh} />
+					</row>
+				</col>
 			);
-			return ui.col({ w: "full" }, [
-				header,
-				ui.col(
-					{
-						scrollY: true,
-						maxH: 360,
-						shrink: true,
-						minH: 0,
-						px: 12,
-						py: 8,
-						gap: 6,
-					},
-					body,
-				),
-				footer,
-			]);
 		},
 	});
 
@@ -742,27 +767,20 @@ module.exports = plugin.defineWindow((ctx) => {
 		dialog.Refresh();
 	}
 
-	function sessionIDFrom(value) {
-		if (typeof value === "string") return value;
-		if (typeof value?.sessionId === "string") return value.sessionId;
-		if (typeof value?.id === "string") return value.id;
-		if (typeof value?.session?.id === "string") return value.session.id;
-		return null;
-	}
-
-	function eventDirectory(event) {
+	function eventDirectory(event?: LocatedEvent) {
 		const candidates = [
-			event?.location?.directory,
+			typeof event?.location === "object" ? event.location.directory : event?.location,
 			event?.properties?.location?.directory,
 			event?.properties?.directory,
 			event?.directory,
-			typeof event?.location === "string" ? event.location : null,
 		];
 		return candidates.find((value) => typeof value === "string") ?? null;
 	}
 
+	const activeSession = () => (activeSessionId === null ? null : sessions.Get(activeSessionId));
+
 	function refreshActiveCounter() {
-		const session = sessions.Get(activeSessionId);
+		const session = activeSession();
 		if (!session) {
 			redraw();
 			return;
@@ -774,8 +792,8 @@ module.exports = plugin.defineWindow((ctx) => {
 		void requestLists(session, state, true);
 	}
 
-	function queueCounterRefresh(event) {
-		const session = sessions.Get(activeSessionId);
+	function queueCounterRefresh(event?: LocatedEvent) {
+		const session = activeSession();
 		const directory = eventDirectory(event);
 		if (
 			directory !== null &&
@@ -791,21 +809,17 @@ module.exports = plugin.defineWindow((ctx) => {
 		});
 	}
 
-	function onSessionChanged(value) {
-		const changedSessionID = sessionIDFrom(value);
-		if (changedSessionID && changedSessionID !== activeSessionId) {
-			redraw();
-			return;
-		}
+	function onSessionChanged(changed: Session) {
 		redraw();
-		const session = sessions.Get(activeSessionId);
+		if (changed && changed.id !== activeSessionId) return;
+		const session = activeSession();
 		if (!session) return;
 		const state = ensureState(session);
 		if (state.error && !state.loading) queueCounterRefresh();
 	}
 
-	function onRoutedChanged(value) {
-		const routedSessionID = sessionIDFrom(value) ?? activeSessionId;
+	function onRoutedChanged(routed?: Session) {
+		const routedSessionID = routed?.id ?? activeSessionId;
 		const sessionChanged =
 			routedSessionID !== null &&
 			lastRoutedSessionId !== null &&
@@ -814,7 +828,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (routedSessionID) activeSessionId = routedSessionID;
 		if (routedSessionID) lastRoutedSessionId = routedSessionID;
 		redraw();
-		const session = sessions.Get(activeSessionId);
+		const session = activeSession();
 		if (!session) return;
 		const state = ensureState(session);
 		const currentScopeKey = scopeKey(session);

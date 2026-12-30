@@ -4,8 +4,8 @@
 
 ## Структура
 
-- `plugins/mcp-auth/` - устанавливаемый каталог плагина: `plugin.toml` (контракт `1.15`), `init.js` (CommonJS, `defineWindow`), `locales/{ru,en}.json`.
-- `test/mcp-auth.test.cjs` - тесты на `node:test`. Загружают `init.js` в `node:vm` с поддельными `@opencode/plugin`, `@opencode/ui` и сервисами OpenCode.
+- `plugins/mcp-auth/` - устанавливаемый каталог плагина: `plugin.toml` (контракт `1.23`), `init.tsx` (Psychoscript с TSX, `defineWindow`), `locales/{ru,en}.json`. OpenCode читает `.tsx` сам.
+- `test/mcp-auth.test.cjs` - тесты на `node:test`. Загружают `init.tsx` через `test/gui-module.mjs` в `node:vm` с поддельными `@opencode/plugin`, `@opencode/ui` и сервисами OpenCode.
 - `.deploy/` и workflows `.github`/`.forgejo` - автоматизация выпуска: основной репозиторий Forgejo ставит версию, тег и релиз, зеркало GitHub публикует релиз по тегу. Меняй общий эталон только вместе с эталоном, без локальных отличий.
 
 ## Правила кода
@@ -13,11 +13,12 @@
 - Только публичный API OpenCode и HTTP API сервера: без своего RPC, запуска CLI, `Process` и постоянного `Store`.
 - URL попытки, redirect URL, код и сырые ошибки не попадают в UI, логи, `Store` и файлы. Тесты проверяют это маркерами `SECRET-*`.
 - Ключи `locales/ru.json` и `locales/en.json` совпадают. Новый текст добавляй в обе локали, неиспользуемые ключи удаляй.
-- Runtime-зависимостей и сборки нет. Не добавляй `package-lock.json`, пока нет npm-зависимостей.
+- Runtime-зависимостей и сборки нет. В `devDependencies` только `typescript` и `@opencode/plugin` с типами экрана.
+- Экран проходит строгую проверку типов `npm run typecheck`. В Psychoscript нельзя `enum`, `namespace`, `#private` и поля в параметрах конструктора: они не стираются.
 
 ## Проверка и выпуск
 
-- `npm run check` - тесты и сверка версий. Его же запускает job `validate`.
+- `npm run check` - типы, тесты и сверка версий. Его же запускает job `validate`.
 - Bare-теги `0.1.x` - прежний ряд, их не трогай.
 - Пиши запись в `CHANGELOG.md` для изменений, которые видит пользователь.
 
@@ -27,7 +28,7 @@
 - `PATCH` (`X.Y.Z+1`) - исправления ошибок и обратно совместимые исправления. Job `release` в Forgejo на push в `main` поднимает patch-версию сам. GitHub публикует релиз по тегу из зеркала, напрямую в него не отправляй.
 - `MINOR` (`X.Y+1.0`) - обратно совместимые новые возможности и добавления. Перед push осознанно подними версию через `.deploy/bump-version.sh X.Y.Z`.
 - `MAJOR` (`X+1.0.0`) - ломающие изменения, несовместимые миграции, полный редизайн и крупные возможности, которые оператор обозначил как major. Перед push осознанно подними версию через `.deploy/bump-version.sh X.Y.Z`.
-- Перед каждым выпуском обнови авторитетные манифесты версии (`package.json`, `plugins/mcp-auth/plugin.toml`, `.version-bump.json`, а также lockfiles, если они появятся) и release metadata. Версии пакета, манифеста, тега и релиза должны совпадать; тег `vX.Y.Z` не перезаписывай.
+- Перед каждым выпуском обнови авторитетные манифесты версии (`package.json`, `package-lock.json`, `plugins/mcp-auth/plugin.toml`, `.version-bump.json`) и release metadata. Версии пакета, манифеста, тега и релиза должны совпадать; тег `vX.Y.Z` не перезаписывай.
 - В release notes укажи выбранный bump и причину. Не выпускай версию без обоснованного bump.
 - Изменения только в документации или внутренних тестах версию не меняют и релиз не создают: такой коммит в `main` помечай `[skip ci]`, а `npm run check` и `git diff --check` запускай локально. Если репозиторий явно требует иного, следуй его правилу.
 - Версию не меняй вручную вне процедуры выпуска. После изменения версии или release metadata запусти `npm run check` и `git diff --check`.

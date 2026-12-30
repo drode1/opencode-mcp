@@ -1,6 +1,6 @@
 id = "mcp-auth"
 name = "MCP Auth"
-version = "1.0.14"
-contract = "1.15"
+version = "1.1.0"
+contract = "1.23"
 capabilities = ["server-write"]
 description = "OAuth sign-in and sign-out for MCP servers"

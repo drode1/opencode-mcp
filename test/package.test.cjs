@@ -44,7 +44,7 @@ test("install and rollback docs require git+ssh versioned refs without manual cl
 test("the package has no runtime dependencies beyond the host modules", () => {
 	for (const field of ["dependencies", "peerDependencies", "optionalDependencies", "bundleDependencies"])
 		assert.equal(pkg[field], undefined);
-	const source = fs.readFileSync(path.join(root, "plugins/mcp-auth/init.js"), "utf8");
-	const required = [...source.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]);
-	assert.deepEqual(required, ["@opencode/plugin", "@opencode/ui"]);
+	const source = fs.readFileSync(path.join(root, "plugins/mcp-auth/init.tsx"), "utf8");
+	const imported = [...source.matchAll(/^import .* from "([^"]+)"/gm)].map((match) => match[1]);
+	assert.deepEqual(imported, ["@opencode/plugin"]);
 });
