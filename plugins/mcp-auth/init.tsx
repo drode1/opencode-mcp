@@ -516,6 +516,13 @@ export default plugin.defineWindow((ctx) => {
 			await stop(key, session, attempt, "completeFailed");
 			return;
 		}
+		if (status === "pending" && attempt.mode === "auto") {
+			// The server took the pasted address and reports the result through the attempt's status.
+			attempt.status = "pending";
+			dialog.Refresh();
+			schedule(key, session, attempt);
+			return;
+		}
 		await finish(key, session, attempt);
 	}
 

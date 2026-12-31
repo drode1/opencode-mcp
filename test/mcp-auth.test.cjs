@@ -845,6 +845,32 @@ test("pasting a redirect URL completes the attempt without leaking the code", as
 	assert.ok(!rendered.includes("/callback"));
 });
 
+test("a pasted redirect counts as a login only once the attempt says so", async () => {
+	for (const [result, notice] of [["complete", "Вход выполнен."], ["failed", "Провайдер отклонил вход."]]) {
+		let status = "pending";
+		const plugin = create({
+			prompt: "https://gitlab.example.com/callback?code=x",
+			handler: (method, path) => {
+				if (method === "POST" && path === "/api/integration/i1/connect/oauth")
+					return { ok: true, status: 200, json: { data: { attemptID: "att1", url: "https://gitlab.example.com/start", mode: "auto", paste: true } } };
+				if (method === "POST" && path.endsWith("/complete")) return { ok: true, status: 204, text: "" };
+				if (method === "GET" && path.endsWith("/connect/oauth/att1")) return { ok: true, status: 200, json: { data: { status } } };
+				return lists([{ name: "gitlab-mcp", status: { status: "needs_auth" }, integrationID: "i1" }], [oauthIntegration])(method, path);
+			},
+		});
+		await plugin.ready();
+		await plugin.button("Auth").onPress();
+		await plugin.button("Вставить redirect URL").onPress();
+		await flush();
+		assert.ok(!plugin.texts().includes("Вход выполнен."));
+		assert.equal(plugin.timers.size, 1);
+		status = result;
+		await plugin.fire();
+		assert.ok(plugin.texts().includes(notice));
+		assert.equal(plugin.timers.size, 0);
+	}
+});
+
 test("a sole OAuth credential offers Unauth and deletes it after confirmation", async () => {
 	let connections = [
 		{ type: "credential", method: "oauth", id: "cred1", label: "work" },
