@@ -1,34 +1,34 @@
 # MCP Auth
 
-Плагин OpenCode Desktop `mcp-auth`: плашка со счётчиком MCP, список MCP и вход или выход по OAuth. Назначение, протокол и ограничения описаны в `docs/spec.md`, установка и откат - в `README.md`.
+The OpenCode Desktop plugin `mcp-auth`: a badge with an MCP counter, a list of MCP servers, and OAuth sign-in and sign-out. The purpose, protocol, and limits are described in `docs/spec.md`, installation and rollback in `README.md`.
 
-## Структура
+## Structure
 
-- `plugins/mcp-auth/` - устанавливаемый каталог плагина: `plugin.toml` (контракт `1.23`), `init.tsx` (Psychoscript с TSX, `defineWindow`), `locales/{ru,en}.json`. OpenCode читает `.tsx` сам.
-- `test/mcp-auth.test.cjs` - тесты на `node:test`. Загружают `init.tsx` через `test/gui-module.mjs` в `node:vm` с поддельными `@opencode/plugin`, `@opencode/ui` и сервисами OpenCode.
-- `.deploy/` и workflows `.github`/`.forgejo` - автоматизация выпуска: основной репозиторий Forgejo ставит версию, тег и релиз, зеркало GitHub публикует релиз по тегу. Меняй общий эталон только вместе с эталоном, без локальных отличий.
+- `plugins/mcp-auth/` - the installable plugin directory: `plugin.toml` (contract `1.23`), `init.tsx` (Psychoscript with TSX, `defineWindow`), `locales/{ru,en}.json`. OpenCode reads `.tsx` itself.
+- `test/mcp-auth.test.cjs` - tests on `node:test`. They load `init.tsx` through `test/gui-module.mjs` in `node:vm` with fake `@opencode/plugin`, `@opencode/ui`, and OpenCode services.
+- `.deploy/` and the `.github`/`.forgejo` workflows - release automation: the primary Forgejo repository sets the version, the tag, and the release, and the GitHub mirror publishes the release by tag. Change the shared template only together with the template, with no local differences.
 
-## Правила кода
+## Code rules
 
-- Только публичный API OpenCode и HTTP API сервера: без своего RPC, запуска CLI, `Process` и постоянного `Store`.
-- URL попытки, redirect URL, код и сырые ошибки не попадают в UI, логи, `Store` и файлы. Тесты проверяют это маркерами `SECRET-*`.
-- Ключи `locales/ru.json` и `locales/en.json` совпадают. Новый текст добавляй в обе локали, неиспользуемые ключи удаляй.
-- Runtime-зависимостей и сборки нет. В `devDependencies` только `typescript` и `@opencode/plugin` с типами экрана.
-- Экран проходит строгую проверку типов `npm run typecheck`. В Psychoscript нельзя `enum`, `namespace`, `#private` и поля в параметрах конструктора: они не стираются.
+- Use only the public OpenCode API and the server HTTP API: no own RPC, no CLI launch, no `Process`, and no persistent `Store`.
+- The attempt URL, the redirect URL, the code, and raw errors never reach the UI, logs, `Store`, or files. The tests check this with `SECRET-*` markers.
+- The keys of `locales/ru.json` and `locales/en.json` match. Add new text to both locales and delete unused keys.
+- There are no runtime dependencies and no build. `devDependencies` holds only `typescript` and `@opencode/plugin` with the screen types.
+- The screen passes the strict type check `npm run typecheck`. Psychoscript does not allow `enum`, `namespace`, `#private`, or constructor parameter properties: they are not erased.
 
-## Проверка и выпуск
+## Checks and release
 
-- `npm run check` - типы, тесты и сверка версий. Его же запускает job `validate`.
-- Bare-теги `0.1.x` - прежний ряд, их не трогай.
-- Пиши запись в `CHANGELOG.md` для изменений, которые видит пользователь.
+- `npm run check` - types, tests, and version comparison. The `validate` job runs the same command.
+- The bare tags `0.1.x` are the previous series, do not touch them.
+- Write a `CHANGELOG.md` entry for changes that the user sees.
 
-### Политика выпуска версий
+### Release version policy
 
-- Используй Semantic Versioning. Для каждого выпуска сначала определи вид изменения и зафиксируй обоснование bump в CHANGELOG, коммите и release notes.
-- `PATCH` (`X.Y.Z+1`) - исправления ошибок и обратно совместимые исправления. Job `release` в Forgejo на push в `main` поднимает patch-версию сам. GitHub публикует релиз по тегу из зеркала, напрямую в него не отправляй.
-- `MINOR` (`X.Y+1.0`) - обратно совместимые новые возможности и добавления. Перед push осознанно подними версию через `.deploy/bump-version.sh X.Y.Z`.
-- `MAJOR` (`X+1.0.0`) - ломающие изменения, несовместимые миграции, полный редизайн и крупные возможности, которые оператор обозначил как major. Перед push осознанно подними версию через `.deploy/bump-version.sh X.Y.Z`.
-- Перед каждым выпуском обнови авторитетные манифесты версии (`package.json`, `package-lock.json`, `plugins/mcp-auth/plugin.toml`, `.version-bump.json`) и release metadata. Версии пакета, манифеста, тега и релиза должны совпадать; тег `vX.Y.Z` не перезаписывай.
-- В release notes укажи выбранный bump и причину. Не выпускай версию без обоснованного bump.
-- Изменения только в документации или внутренних тестах версию не меняют и релиз не создают: такой коммит в `main` помечай `[skip ci]`, а `npm run check` и `git diff --check` запускай локально. Если репозиторий явно требует иного, следуй его правилу.
-- Версию не меняй вручную вне процедуры выпуска. После изменения версии или release metadata запусти `npm run check` и `git diff --check`.
+- Use Semantic Versioning. For every release, first determine the kind of change and record the bump rationale in the CHANGELOG, the commit, and the release notes.
+- `PATCH` (`X.Y.Z+1`) - bug fixes and backward-compatible corrections. The Forgejo `release` job bumps the patch version itself on a push to `main`. GitHub publishes the release from the mirrored tag; do not push to it directly.
+- `MINOR` (`X.Y+1.0`) - backward-compatible new features and additions. Before the push, deliberately bump the version with `.deploy/bump-version.sh X.Y.Z`.
+- `MAJOR` (`X+1.0.0`) - breaking changes, incompatible migrations, a full redesign, and large features that the operator designated as major. Before the push, deliberately bump the version with `.deploy/bump-version.sh X.Y.Z`.
+- Before every release, update the authoritative version manifests (`package.json`, `package-lock.json`, `plugins/mcp-auth/plugin.toml`, `.version-bump.json`) and the release metadata. The package, manifest, tag, and release versions must match; never overwrite a tag `vX.Y.Z`.
+- State the selected bump and the reason in the release notes. Do not release a version without a justified bump.
+- Documentation-only changes and internal test-only changes do not change the version and do not create a release: mark such a commit to `main` with `[skip ci]`, and run `npm run check` and `git diff --check` locally. If the repository explicitly requires otherwise, follow its rule.
+- Do not change the version by hand outside the release procedure. After a change of the version or release metadata, run `npm run check` and `git diff --check`.
