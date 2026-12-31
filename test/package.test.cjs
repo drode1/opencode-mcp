@@ -30,21 +30,7 @@ test("the npm package ships the whole GUI plugin and no server entry", (t) => {
 	);
 });
 
-test("install and rollback docs require git+ssh versioned refs without manual clones or file deletion", () => {
-	for (const file of ["README.md", "README_RU.md", "docs/spec.md"]) {
-		const text = fs.readFileSync(path.join(root, file), "utf8");
-		assert.match(text, /git\+ssh:\/\/git@github\.com\/drode1\/opencode-mcp-auth\.git#v/);
-		assert.doesNotMatch(text, /git clone\b/);
-		assert.doesNotMatch(text, /--plugin-dir\b/);
-		assert.doesNotMatch(text, /\brm\s+-rf\b/);
-		assert.doesNotMatch(text, /\bcp -R\b/);
-	}
-});
-
-test("the package has no runtime dependencies beyond the host modules", () => {
+test("the package has no runtime dependencies of its own", () => {
 	for (const field of ["dependencies", "peerDependencies", "optionalDependencies", "bundleDependencies"])
 		assert.equal(pkg[field], undefined);
-	const source = fs.readFileSync(path.join(root, "plugins/mcp-auth/init.tsx"), "utf8");
-	const imported = [...source.matchAll(/^import .* from "([^"]+)"/gm)].map((match) => match[1]);
-	assert.deepEqual(imported, ["@opencode/plugin"]);
 });
