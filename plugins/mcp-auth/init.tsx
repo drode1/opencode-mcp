@@ -840,6 +840,14 @@ export default plugin.defineWindow((ctx) => {
 		} else if (state.error && !state.loading) queueCounterRefresh();
 	}
 
+	// Without the window nobody can finish the login: stop asking for it and free it on the server.
+	ctx.Disposing.Connect(() => {
+		for (const attempt of attempts.values()) {
+			clearTimer(attempt);
+			if (attempt.attemptID) void discard(attempt.session, attempt);
+		}
+		attempts.clear();
+	});
 	sessions.Changed.Connect(onSessionChanged);
 	sessions.RoutedChanged.Connect(onRoutedChanged);
 	server.Connected.Connect(() => queueCounterRefresh());

@@ -53,6 +53,7 @@ function create(options = {}) {
 	const sessionChanged = signal();
 	const routedChanged = signal();
 	const connected = signal();
+	const disposing = signal();
 	const eventListeners = new Map();
 	const sessionsById = new Map([[session.id, session]]);
 	if (options.session) sessionsById.set(options.session.id, options.session);
@@ -120,6 +121,7 @@ function create(options = {}) {
 		URL,
 	});
 	setup({
+		Disposing: disposing,
 		GetService: (name) => {
 			if (!(name in services)) throw new Error(`Unknown service: ${name}`);
 			return services[name];
@@ -163,6 +165,7 @@ function create(options = {}) {
 			routedChanged.emit(sessionsById.get(id) ?? { id });
 		},
 		emitConnected: (...args) => connected.emit(...args),
+		dispose: (reason) => disposing.emit(reason),
 		emitServerEvent: (type, event = {}) => {
 			for (const [prefix, listeners] of eventListeners)
 				if (type.startsWith(prefix))
@@ -1059,6 +1062,34 @@ test("closing the dialog cancels its attempt and deletes only that attempt", asy
 	);
 	assert.equal(plugin.timers.size, 0);
 	assert.equal(plugin.logs.length, 0);
+});
+
+test("closing the window drops a login that waits for the browser or is still starting", async () => {
+	for (const starting of [false, true]) {
+		let answer;
+		const started = new Promise((resolve) => { answer = resolve; });
+		const plugin = create({
+			handler: async (method, path) => {
+				if (method === "POST" && path === "/api/integration/i1/connect/oauth") {
+					if (starting) await started;
+					return { ok: true, status: 200, json: { data: { attemptID: "att1", url: "https://auth.example.com/start", mode: "auto" } } };
+				}
+				return lists([{ name: "gitlab-mcp", status: { status: "needs_auth" }, integrationID: "i1" }], [oauthIntegration])(method, path);
+			},
+		});
+		await plugin.ready();
+		void plugin.button("Auth").onPress();
+		await flush();
+		plugin.dispose("window-close");
+		answer();
+		await flush();
+		assert.equal(plugin.timers.size, 0);
+		assert.deepEqual(
+			plugin.calls.filter((call) => call.method === "DELETE").map((call) => call.path),
+			["/api/integration/i1/connect/oauth/att1"],
+		);
+		assert.equal(plugin.external.length, starting ? 0 : 1);
+	}
 });
 
 test("the five minute limit stops polling and discards the attempt", async () => {
